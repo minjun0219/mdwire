@@ -890,7 +890,9 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo) -> usize {
     while i < k {
         let c = p[i];
         let Some((at, kind)) = open else {
-            if c == '<' {
+            // 이스케이프된 `\<` 는 글자다 — 인라인 층이 역슬래시와 함께 먹는다. 붙들면 `>` 가 없는
+            // 긴 줄이 줄 끝까지 안 나간다. `\\<` 의 `<` 는 다시 태그 후보다(역슬래시 개수가 짝수).
+            if c == '<' && !escaped(p, i) {
                 open = Some((i, Angle::Unsure));
             }
             i += 1;
@@ -946,6 +948,11 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo) -> usize {
         k = 0;
     }
     k
+}
+
+/// `p[i]` 앞에 역슬래시가 홀수 개 붙었나 — 그러면 `p[i]` 는 이스케이프된 글자다.
+fn escaped(p: &[char], i: usize) -> bool {
+    p[..i].iter().rev().take_while(|&&c| c == '\\').count() % 2 == 1
 }
 
 /// 스페이스·탭을 빼면 완결된 태그(`<…>`)와 주석뿐인가. 태그가 하나는 있어야 한다.

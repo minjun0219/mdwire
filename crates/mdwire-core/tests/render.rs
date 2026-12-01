@@ -478,6 +478,8 @@ fn streaming_holds_a_long_tag_until_it_closes() {
         format!("Vec<T> 와 <a href=\"https://x.test/{long}\">x</a> 끝"),
         "앞 <span title=\"<b\">글</span> 뒤".to_string(),
         format!("<https://x.test/{long}|라벨 텍스트> 끝"),
+        format!("앞 \\<span {long} 뒤"),
+        format!("앞 \\\\<span class=\"{long}\">글</span> 뒤"),
     ];
     for input in &inputs {
         for ch in Channel::all() {
@@ -490,6 +492,24 @@ fn streaming_holds_a_long_tag_until_it_closes() {
             seen.push_str(s.finish());
             assert_eq!(seen, render(input, ch).join(""), "{} · {input}", ch.name());
         }
+    }
+}
+
+/// **이스케이프된 `\<` 는 붙들지 않는다.** 인라인 층은 그 `<` 를 글자로 읽으니, `>` 가 없는 긴 줄을
+/// 태그 후보로 붙들면 줄 끝까지 아무것도 안 나간다 — 조각마다 흘려야 하는 스트리밍이 멈춘다.
+#[test]
+fn streaming_does_not_hold_an_escaped_angle() {
+    let input = format!("앞 \\<span {} 뒤", "단어 ".repeat(60));
+    for ch in Channel::all() {
+        let mut s = Streamer::new(ch);
+        let mut seen = String::new();
+        for c in input.chars() {
+            let mut buf = [0u8; 4];
+            seen.push_str(s.push(c.encode_utf8(&mut buf)));
+        }
+        assert!(seen.chars().count() > 100, "{} 줄 끝 전에 흘러야 한다: {seen:?}", ch.name());
+        seen.push_str(s.finish());
+        assert_eq!(seen, render(&input, ch).join(""), "{}", ch.name());
     }
 }
 

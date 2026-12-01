@@ -431,3 +431,23 @@ func TestReportCountsWhatTheChannelRewrote(t *testing.T) {
 		t.Errorf("번호 기호를 안 셌다: %+v", r)
 	}
 }
+
+// 이스케이프된 `\<` 는 붙들지 않는다 — 인라인 층은 그 `<` 를 글자로 읽으니, `>` 가 없는 긴 줄을 태그
+// 후보로 붙들면 줄 끝까지 아무것도 안 나간다. 러스트 streaming_does_not_hold_an_escaped_angle 과 같다.
+func TestStreamingDoesNotHoldAnEscapedAngle(t *testing.T) {
+	input := "앞 \\<span " + strings.Repeat("단어 ", 60) + " 뒤"
+	for _, ch := range Channels() {
+		s := NewStreamer(ch)
+		var seen strings.Builder
+		for _, r := range input {
+			seen.WriteString(s.Push(string(r)))
+		}
+		if n := utf8.RuneCountInString(seen.String()); n <= 100 {
+			t.Errorf("%s: 줄 끝 전에 흘러야 한다 — %d자만 나갔다", ch.Name(), n)
+		}
+		seen.WriteString(s.Finish())
+		if want := strings.Join(Render(input, ch), ""); seen.String() != want {
+			t.Errorf("%s: 스트리밍이 완성본과 갈렸다\n  got  %q\n  want %q", ch.Name(), seen.String(), want)
+		}
+	}
+}
