@@ -19,7 +19,7 @@
 //!
 //! 나머지는 전부 흘려보낸다.
 
-use crate::inline::Inline;
+use crate::inline::{is_known_tag, known_tag_prefix, Inline};
 use crate::sink::Sink;
 use crate::vocab::{Emph, Vocab};
 use crate::width::str_width;
@@ -878,26 +878,53 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo) -> usize {
             memo.comments = memo.comments.max(i.min(k.saturating_sub(3)));
         }
     }
-    if let Some(at) = p[..k].iter().rposition(|&c| c == '<') {
-        let body = &p[at + 1..k];
-        if !p[at..k].contains(&'>') {
-            let autolink = starts_with_chars(body, "http://") || starts_with_chars(body, "https://");
-            if autolink {
-                // **오토링크는 길이를 안 잰다.** 주소는 80자를 쉽게 넘고, 놓으면 `<` 가 글자로
-                // 나가 링크가 죽는다(실제 문서를 64자 조각으로 흘리다 나왔다). 공백이 오면
-                // 오토링크가 아니다 — 단 `<url|텍스트>` 의 텍스트에는 공백이 온다.
-                let ws = body.iter().position(|c| c.is_whitespace());
-                let bar = body.iter().position(|&c| c == '|');
-                if ws.is_none_or(|w| bar.is_some_and(|b| b < w)) {
-                    k = k.min(at);
-                }
-            } else {
-                let tagish = p.get(at + 1).is_none_or(|&c| c.is_ascii_alphabetic() || c == '/' || c == '!');
-                if tagish && k - at < 80 {
-                    k = k.min(at);
-                }
+    // **태그·오토링크가 될 `<` 는 `>` 까지 붙든다 — 길이를 안 잰다.** 완성본(인라인 `angle`)은 줄
+    // 끝까지 `>` 를 찾으니, 80자에서 놓으면 `<div style="…">` 같은 긴 태그의 `<` 가 글자로 먼저
+    // 나가 완성본과 갈린다(실제 README 의 HTML 블록에서 나왔다). 대신 **될 수 없는 것은 바로 놓는다**
+    // — 이름이 정해졌는데 아는 태그가 아니면(`Vec<T>`·`<a href>`) 글자다. `1 < 2` 처럼 뒤가 공백이면
+    // 애초에 안 붙든다. 오토링크는 공백이 오면 놓는다 — 단 `<url|텍스트>` 의 텍스트에는 공백이 온다.
+    // **앞에서부터 본다.** 완성본은 맨 앞의 `<` 에서 첫 `>` 까지를 태그로 읽는다 — 마지막 `<` 만
+    // 보면 `<span title="<b"` 의 앞 태그가 글자로 나간다. 앞 조각에서 본 데서 잇는다.
+    let mut i = memo.angles.min(k);
+    let mut open = memo.angle.filter(|&(at, _)| at < k);
+    while i < k {
+        let c = p[i];
+        let Some((at, kind)) = open else {
+            if c == '<' {
+                open = Some((i, Angle::Unsure));
+            }
+            i += 1;
+            continue;
+        };
+        if c == '>' {
+            open = None;
+            i += 1;
+            continue;
+        }
+        let next = match kind {
+            // 이름이 덜 왔을 때만 다시 판다 — 그 길이는 태그 이름 하나만큼이다.
+            Angle::Unsure => angle_kind(&p[at + 1..=i]),
+            Angle::Tag | Angle::Label => Some(kind),
+            Angle::Url if c == '|' => Some(Angle::Label),
+            Angle::Url if c.is_whitespace() => None,
+            Angle::Url => Some(kind),
+        };
+        match next {
+            Some(kind) => {
+                open = Some((at, kind));
+                i += 1;
+            }
+            // 이 `<` 는 글자다. 그 뒤의 `<` 는 다시 본다.
+            None => {
+                open = None;
+                i = at + 1;
             }
         }
+    }
+    memo.angles = i;
+    memo.angle = open;
+    if let Some((at, _)) = open {
+        k = k.min(at);
     }
     // **마커는 맨 마지막에 붙든다.** 다음 글자를 봐야 열기/닫기가 갈리는데, 위에서 `[` 나
     // `<` 를 붙들고 나면 그 앞의 마커가 다시 끝에 서기 때문이다 — `***[텍스트](…)` 의
@@ -947,7 +974,8 @@ fn tags_only(p: &[char], memo: &mut HoldMemo) -> bool {
         } else {
             p[i..].iter().position(|&c| c == '>').map(|e| i + e + 1)
         };
-        // 아직 안 끝난 태그 — 다음 조각을 본다(그 꼬리는 위에서 이미 붙들었다).
+        // 아직 안 끝난 태그 — 다음 조각을 본다. 아는 태그면 그 꼬리는 위에서 이미 붙들었고, 모르는
+        // 태그(`<a href=…`)는 인라인 층도 글자로 읽어서 태그뿐인 줄이 안 된다.
         let Some(end) = end else { return false };
         i = end;
         memo.tags = end;
@@ -969,6 +997,46 @@ pub(crate) struct HoldMemo {
     tags: usize,
     /// 이 줄에 태그 아닌 글자가 나왔다 — 태그뿐인 줄이 아니다.
     not_tags: bool,
+    /// 여기 앞의 `<` 는 닫혔거나 글자로 판났다 — 붙든 `angle` 하나만 빼고. 태그 찾기가 여기서 잇는다.
+    angles: usize,
+    /// `>` 를 기다리며 붙든 `<` 의 자리와 그것이 될 수 있는 것.
+    angle: Option<(usize, Angle)>,
+}
+
+/// 붙든 `<` 가 무엇이 될 수 있나([`safe_cut`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Angle {
+    /// 아직 모른다 — 태그 이름이나 `http://` 가 덜 왔다.
+    Unsure,
+    /// 아는 태그다. `>` 까지 붙든다.
+    Tag,
+    /// 오토링크의 주소. 공백이 오면 오토링크가 아니다.
+    Url,
+    /// `<url|텍스트>` 의 텍스트. 공백이 와도 붙든다.
+    Label,
+}
+
+/// `<` 뒤에 온 `body` 로 그 `<` 가 무엇이 될 수 있나 판다. `None` 이면 태그도 오토링크도 못 된다
+/// — 글자다. 인라인 `angle` 이 태그로 읽는 꼴과 맞춘다.
+fn angle_kind(body: &[char]) -> Option<Angle> {
+    const URLS: [&str; 2] = ["http://", "https://"];
+    if URLS.iter().any(|u| body.len() >= u.chars().count() && starts_with_chars(body, u)) {
+        return Some(Angle::Url);
+    }
+    // 아직 덜 온 `<htt` 도 오토링크 후보다.
+    if URLS.iter().any(|u| starts_with_chars(body, u)) {
+        return Some(Angle::Unsure);
+    }
+    // `<!--` 는 위의 주석 규칙이 맡는다. 거기까지 덜 왔으면 기다리고, 그 밖의 `<!` 는 글자다.
+    if body.first() == Some(&'!') {
+        return (body.len() < 3 && starts_with_chars(body, "!--")).then_some(Angle::Unsure);
+    }
+    let name = body.strip_prefix(&['/']).unwrap_or(body);
+    let n = name.iter().take_while(|c| c.is_ascii_alphanumeric()).count();
+    match name.get(n) {
+        None => known_tag_prefix(name).then_some(Angle::Unsure),
+        Some(&c) => (is_known_tag(&name[..n]) && (c == '/' || c.is_whitespace())).then_some(Angle::Tag),
+    }
 }
 
 impl HoldMemo {
@@ -977,6 +1045,8 @@ impl HoldMemo {
         self.scanned = self.scanned.saturating_sub(n);
         self.link = self.link.and_then(|(at, s)| at.checked_sub(n).map(|at| (at, s)));
         self.comment = self.comment.and_then(|(at, f)| at.checked_sub(n).map(|at| (at, f)));
+        self.angle = self.angle.and_then(|(at, a)| at.checked_sub(n).map(|at| (at, a)));
+        self.angles = self.angles.saturating_sub(n);
         // 무엇이든 나갔으면 이 줄은 이미 글이 있다 — 남은 것이 줄 첫머리가 아니다.
         if n > 0 {
             self.not_tags = true;

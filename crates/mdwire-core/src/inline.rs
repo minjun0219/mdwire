@@ -1297,12 +1297,21 @@ fn eq_ignore_case(chars: &[char], s: &str) -> bool {
 
 /// 벗겨도 되는 HTML 태그. 마크다운이 못 적는 표현을 LLM 이 HTML 로 메울 때 쓰는 것들이다.
 /// 링크(`<a>`)는 없다 — 벗기면 주소가 사라진다.
-fn is_known_tag(name: &[char]) -> bool {
-    const KNOWN: [&str; 22] = [
-        "br", "sub", "sup", "b", "strong", "i", "em", "u", "s", "strike", "del", "code", "span",
-        "div", "p", "small", "mark", "kbd", "font", "center", "details", "ins",
-    ];
-    KNOWN.iter().any(|t| eq_ignore_case(name, t)) || eq_ignore_case(name, "summary")
+const KNOWN_TAGS: [&str; 23] = [
+    "br", "sub", "sup", "b", "strong", "i", "em", "u", "s", "strike", "del", "code", "span",
+    "div", "p", "small", "mark", "kbd", "font", "center", "details", "ins", "summary",
+];
+
+pub(crate) fn is_known_tag(name: &[char]) -> bool {
+    KNOWN_TAGS.iter().any(|t| eq_ignore_case(name, t))
+}
+
+/// 덜 온 이름 `name` 이 아는 태그의 앞부분일 수 있는가. 빈 이름은 무엇이든 될 수 있다.
+/// 스트리밍이 `<` 를 붙들지 놓을지 정할 때 본다(`safe_cut`).
+pub(crate) fn known_tag_prefix(name: &[char]) -> bool {
+    KNOWN_TAGS.iter().any(|t| {
+        name.len() <= t.len() && name.iter().zip(t.chars()).all(|(a, b)| a.eq_ignore_ascii_case(&b))
+    })
 }
 
 /// 이 채널의 출력에서 아무것도 안 남기는가 — 스페이스·탭, 주석, 이 채널이 벗기는 태그뿐인가. 줄

@@ -1169,12 +1169,25 @@ func inlineTag(name []rune) int {
 	return -1
 }
 
+var knownTags = [...]string{
+	"br", "sub", "sup", "b", "strong", "i", "em", "u", "s", "strike", "del", "code", "span",
+	"div", "p", "small", "mark", "kbd", "font", "center", "details", "summary", "ins",
+}
+
 func isKnownTag(name []rune) bool {
-	for _, t := range [...]string{
-		"br", "sub", "sup", "b", "strong", "i", "em", "u", "s", "strike", "del", "code", "span",
-		"div", "p", "small", "mark", "kbd", "font", "center", "details", "summary", "ins",
-	} {
+	for _, t := range knownTags {
 		if eqIgnoreCase(name, t) {
+			return true
+		}
+	}
+	return false
+}
+
+// knownTagPrefix 는 덜 온 이름 name 이 아는 태그의 앞부분일 수 있는가다. 빈 이름은 무엇이든 될 수
+// 있다. 스트리밍이 `<` 를 붙들지 놓을지 정할 때 본다(safeCut).
+func knownTagPrefix(name []rune) bool {
+	for _, t := range knownTags {
+		if len(name) <= len(t) && eqIgnoreCase(name, t[:len(name)]) {
 			return true
 		}
 	}

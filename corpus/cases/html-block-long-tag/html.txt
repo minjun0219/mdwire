@@ -1,0 +1,16 @@
+<p><br>
+<br>
+<br>
+&lt;a href="https://www.coderabbit.ai/"&gt;<br>
+&lt;picture height="45px"&gt;<br>
+&lt;source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/eea24edb-ff20-4532-b57c-e8719f455d6d"&gt;<br>
+&lt;img alt="CodeRabbit logo" height="45px" src="https://github.com/user-attachments/assets/d791bc7d-dc60-4d55-9c31-97779839cb74"&gt;<br>
+&lt;/picture&gt;<br>
+&lt;/a&gt;<br>
+<br>
+<br><br>
+Cut code review time &amp; bugs in half<br>
+<br><br>
+&lt;a href="https://www.coderabbit.ai/" style="text-decoration:none;"&gt;coderabbit.ai&lt;/a&gt;<br>
+<br>
+</p>

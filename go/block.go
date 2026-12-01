@@ -838,7 +838,8 @@ func tagsOnly(p []rune, memo *holdMemo) bool {
 				}
 			}
 		}
-		// 아직 안 끝난 태그 — 다음 조각을 본다(그 꼬리는 위에서 이미 붙들었다).
+		// 아직 안 끝난 태그 — 다음 조각을 본다. 아는 태그면 그 꼬리는 위에서 이미 붙들었고, 모르는
+		// 태그(`<a href=…`)는 인라인 층도 글자로 읽어서 태그뿐인 줄이 안 된다.
 		if end < 0 {
 			return false
 		}
@@ -909,28 +910,54 @@ func safeCut(p []rune, memo *holdMemo) int {
 			memo.comments = max(memo.comments, min(i, max(k-3, 0)))
 		}
 	}
-	if at := lastIndexRune(p[:k], '<'); at >= 0 && indexRune(p[at:k], '>') < 0 {
-		body := p[at+1 : k]
-		if prefixMatch(body, "http://") || prefixMatch(body, "https://") {
-			// 오토링크는 길이를 안 잰다. 주소는 80자를 쉽게 넘고, 놓으면 `<` 가 글자로 나가
-			// 링크가 죽는다(실제 문서를 64자 조각으로 흘리다 나왔다). 공백이 오면 오토링크가
-			// 아니다 — 단 `<url|텍스트>` 의 텍스트에는 공백이 온다.
-			ws, bar := -1, indexRune(body, '|')
-			for i, c := range body {
-				if unicode.IsSpace(c) {
-					ws = i
-					break
-				}
+	// 태그·오토링크가 될 `<` 는 `>` 까지 붙든다 — 길이를 안 잰다. 완성본(인라인 angle)은 줄 끝까지
+	// `>` 를 찾으니, 80자에서 놓으면 `<div style="…">` 같은 긴 태그의 `<` 가 글자로 먼저 나가
+	// 완성본과 갈린다(실제 README 의 HTML 블록에서 나왔다). 대신 될 수 없는 것은 바로 놓는다 —
+	// 이름이 정해졌는데 아는 태그가 아니면(`Vec<T>`·`<a href>`) 글자다. 오토링크는 공백이 오면
+	// 놓는다 — 단 `<url|텍스트>` 의 텍스트에는 공백이 온다. 앞에서부터 본다 — 완성본은 맨 앞의
+	// `<` 에서 첫 `>` 까지를 태그로 읽는다. 앞 조각에서 본 데서 잇는다.
+	i = min(memo.angles, k)
+	if memo.hasAngle && memo.angleAt >= k {
+		memo.hasAngle = false
+	}
+	for i < k {
+		c := p[i]
+		if !memo.hasAngle {
+			if c == '<' {
+				memo.hasAngle, memo.angleAt, memo.angle = true, i, angleUnsure
 			}
-			if ws < 0 || (bar >= 0 && bar < ws) {
-				k = at
-			}
-		} else {
-			tagish := at+1 >= len(p) || isASCIIAlpha(p[at+1]) || p[at+1] == '/' || p[at+1] == '!'
-			if tagish && k-at < 80 {
-				k = at
+			i++
+			continue
+		}
+		if c == '>' {
+			memo.hasAngle = false
+			i++
+			continue
+		}
+		next, ok := memo.angle, true
+		switch memo.angle {
+		case angleUnsure:
+			// 이름이 덜 왔을 때만 다시 판다 — 그 길이는 태그 이름 하나만큼이다.
+			next, ok = angleKind(p[memo.angleAt+1 : i+1])
+		case angleURL:
+			if c == '|' {
+				next = angleLabel
+			} else if unicode.IsSpace(c) {
+				ok = false
 			}
 		}
+		if !ok {
+			// 이 `<` 는 글자다. 그 뒤의 `<` 는 다시 본다.
+			memo.hasAngle = false
+			i = memo.angleAt + 1
+			continue
+		}
+		memo.angle = next
+		i++
+	}
+	memo.angles = i
+	if memo.hasAngle {
+		k = min(k, memo.angleAt)
 	}
 	// 마커는 맨 마지막에 붙든다 — 위에서 `[` 나 `<` 를 붙들고 나면 그 앞의 마커가 다시 끝에
 	// 서기 때문이다. 역슬래시도 붙든다. 다음 글자를 봐야 이스케이프인지 글자인지가 갈린다.
@@ -967,6 +994,49 @@ type holdMemo struct {
 	comments    int  // 여기 앞의 주석은 다 닫혔다 — 주석 찾기가 여기서 잇는다
 	tags        int  // 줄 첫머리부터 여기까지는 태그와 주석뿐이다(tagsOnly)
 	notTags     bool // 이 줄에 태그 아닌 글자가 나왔다
+	angles      int  // 여기 앞의 `<` 는 닫혔거나 글자로 판났다 — 붙든 angleAt 하나만 빼고
+	hasAngle    bool
+	angleAt     int // `>` 를 기다리며 붙든 `<` 의 자리
+	angle       int // 그것이 될 수 있는 것(angleUnsure …)
+}
+
+// 붙든 `<` 가 무엇이 될 수 있나(safeCut).
+const (
+	angleUnsure = iota // 아직 모른다 — 태그 이름이나 `http://` 가 덜 왔다
+	angleTag           // 아는 태그다. `>` 까지 붙든다
+	angleURL           // 오토링크의 주소. 공백이 오면 오토링크가 아니다
+	angleLabel         // `<url|텍스트>` 의 텍스트. 공백이 와도 붙든다
+)
+
+// angleKind 는 `<` 뒤에 온 body 로 그 `<` 가 무엇이 될 수 있나다. ok 가 false 면 태그도 오토링크도
+// 못 된다 — 글자다. 인라인 angle 이 태그로 읽는 꼴과 맞춘다.
+func angleKind(body []rune) (int, bool) {
+	for _, u := range [...]string{"http://", "https://"} {
+		if prefixMatch(body, u) {
+			if len(body) >= len(u) {
+				return angleURL, true
+			}
+			// 아직 덜 온 `<htt` 도 오토링크 후보다.
+			return angleUnsure, true
+		}
+	}
+	// `<!--` 는 위의 주석 규칙이 맡는다. 거기까지 덜 왔으면 기다리고, 그 밖의 `<!` 는 글자다.
+	if len(body) > 0 && body[0] == '!' {
+		return angleUnsure, len(body) < 3 && prefixMatch(body, "!--")
+	}
+	name := body
+	if len(name) > 0 && name[0] == '/' {
+		name = name[1:]
+	}
+	n := 0
+	for n < len(name) && isASCIIAlnum(name[n]) {
+		n++
+	}
+	if n == len(name) {
+		return angleUnsure, knownTagPrefix(name)
+	}
+	c := name[n]
+	return angleTag, isKnownTag(name[:n]) && (c == '/' || unicode.IsSpace(c))
 }
 
 // shift 는 앞 n 글자가 나갔을 때 자리를 당긴다. 그 안에 있던 구문은 끝난 것이라 잊는다.
@@ -980,6 +1050,11 @@ func (m *holdMemo) shift(n int) {
 		m.commentAt -= n
 		m.hasComment = m.commentAt >= 0
 	}
+	if m.hasAngle {
+		m.angleAt -= n
+		m.hasAngle = m.angleAt >= 0
+	}
+	m.angles = max(m.angles-n, 0)
 	// 무엇이든 나갔으면 이 줄은 이미 글이 있다 — 남은 것이 줄 첫머리가 아니다.
 	if n > 0 {
 		m.notTags = true
@@ -1063,17 +1138,6 @@ func trimEnd(p []rune) int {
 	}
 	return k
 }
-
-func lastIndexRune(p []rune, c rune) int {
-	for i := len(p) - 1; i >= 0; i-- {
-		if p[i] == c {
-			return i
-		}
-	}
-	return -1
-}
-
-func isASCIIAlpha(c rune) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
 
 // fenceMarker 는 ``` 또는 ~~~ 다. info 문자열까지 돌려준다.
 func fenceMarker(t string) (ch rune, n int, info string, ok bool) {

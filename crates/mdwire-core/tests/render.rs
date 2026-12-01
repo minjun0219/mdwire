@@ -466,6 +466,33 @@ fn streaming_never_emits_half_a_tag() {
     }
 }
 
+/// **긴 태그도 `>` 까지 붙든다.** 80자에서 놓던 때는 `<div style="…">` 의 `<` 가 글자로 먼저 나가
+/// 완성본(태그를 벗긴다)과 갈렸다 — 실제 README 의 HTML 블록에서 나왔다(코퍼스 `html-block-long-tag`).
+/// 모르는 태그(`<a …>`)와 맨 앞 `<` 가 먼저인 겹침, 공백 든 오토링크 라벨도 같은 규칙에 걸린다.
+#[test]
+fn streaming_holds_a_long_tag_until_it_closes() {
+    let long = "x".repeat(90);
+    let inputs = [
+        "<div style=\"background-color: white; padding: 4px; padding-bottom: 8px;\" alt=\"logo\">\n<a href=\"https://x.test/\">링크</a>".to_string(),
+        format!("앞 <SPAN class=\"{long}\">글</SPAN> 뒤"),
+        format!("Vec<T> 와 <a href=\"https://x.test/{long}\">x</a> 끝"),
+        "앞 <span title=\"<b\">글</span> 뒤".to_string(),
+        format!("<https://x.test/{long}|라벨 텍스트> 끝"),
+    ];
+    for input in &inputs {
+        for ch in Channel::all() {
+            let mut s = Streamer::new(ch);
+            let mut seen = String::new();
+            for c in input.chars() {
+                let mut buf = [0u8; 4];
+                seen.push_str(s.push(c.encode_utf8(&mut buf)));
+            }
+            seen.push_str(s.finish());
+            assert_eq!(seen, render(input, ch).join(""), "{} · {input}", ch.name());
+        }
+    }
+}
+
 /// **스트리밍 도중 아무 지점에서 끊어도 그 시점의 누적본을 보낼 수 있어야 한다.**
 ///
 /// 인라인은 붙들려서 이미 균형이 맞지만 블록의 여는 마크업은 먼저 나간다.
