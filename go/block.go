@@ -923,7 +923,9 @@ func safeCut(p []rune, memo *holdMemo) int {
 	for i < k {
 		c := p[i]
 		if !memo.hasAngle {
-			if c == '<' {
+			// 이스케이프된 `\<` 는 글자다 — 인라인 층이 역슬래시와 함께 먹는다. 붙들면 `>` 가 없는
+			// 긴 줄이 줄 끝까지 안 나간다. `\\<` 의 `<` 는 다시 태그 후보다(역슬래시 개수가 짝수).
+			if c == '<' && !escapedAt(p, i) {
 				memo.hasAngle, memo.angleAt, memo.angle = true, i, angleUnsure
 			}
 			i++
@@ -1677,4 +1679,13 @@ func splitCells(line string) []string {
 		}
 	}
 	return append(cells, strings.TrimSpace(string(cur)))
+}
+
+// escapedAt 은 p[i] 앞에 역슬래시가 홀수 개 붙었는지 본다 — 그러면 p[i] 는 이스케이프된 글자다.
+func escapedAt(p []rune, i int) bool {
+	n := 0
+	for j := i - 1; j >= 0 && p[j] == '\\'; j-- {
+		n++
+	}
+	return n%2 == 1
 }
