@@ -394,7 +394,10 @@ fn bare(text: &str, seam: Seam) -> String {
                 // 안 보여도 실제로 배달되는 내용이다. 지우면 링크가 사라진 것으로 잡힌다.
                 // **내용을 실은 속성만 남긴다** — `href`·`src`·`alt`·`title`. `align="center"`
                 // 나 `style="…"` 은 화면에 글자로 안 보이니, 태그를 벗긴 출력에서 그
-                // 값이 빠졌다고 손실로 세면 안 된다.
+                // 값이 빠졌다고 손실로 세면 안 된다. `alt` 는 **그것을 그리는 태그에서만** 내용이다
+                // — `<div … alt="stainless">` 의 `alt` 는 브라우저도 GitHub 도 안 보인다(실제 README
+                // 에서 나왔다). 그 `div` 를 벗긴 출력을 손실로 세면 안 된다.
+                let alt_shown = matches!(tag.as_str(), "img" | "area" | "input");
                 let mut quoted = false;
                 let mut keep = false;
                 let mut name = String::new();
@@ -402,7 +405,11 @@ fn bare(text: &str, seam: Seam) -> String {
                     if c == '"' {
                         quoted = !quoted;
                         if quoted {
-                            keep = matches!(name.trim_end_matches('='), "href" | "src" | "alt" | "title");
+                            keep = match name.trim_end_matches('=') {
+                                "href" | "src" | "title" => true,
+                                "alt" => alt_shown,
+                                _ => false,
+                            };
                         } else {
                             attrs.push(' ');
                             name.clear();
@@ -1675,6 +1682,16 @@ mod tests {
     ///
     /// 여기만 `_` 를 남기면 입력의 `csrf_token` 이 출력에서는 `csrftoken` 이 되어,
     /// 멀쩡한 낱말이 사라진 것으로 잡힌다.
+    #[test]
+    fn alt_counts_only_on_tags_that_show_it() {
+        // `div` 의 `alt` 는 화면에 안 보인다 — 그 태그를 벗긴 출력은 손실이 아니다.
+        let f = check("<div style=\"padding: 4px;\" alt=\"stainless\">\n본문", "본문", Channel::Plain);
+        assert!(!f.iter().any(|x| x.rule == Rule::TextLoss), "{f:?}");
+        // `img` 의 `alt` 는 내용이다.
+        let f = check("<img alt=\"로고 그림\" src=\"https://x.test/a.png\">", "https://x.test/a.png", Channel::Plain);
+        assert!(f.iter().any(|x| x.rule == Rule::TextLoss), "{f:?}");
+    }
+
     #[test]
     fn attribute_values_are_washed_like_prose() {
         let input = "설명\n\n```html\n<input name = \"csrf_token\" value = \"tok_1234\" />\n```\n";
