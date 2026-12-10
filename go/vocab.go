@@ -391,6 +391,24 @@ func (v vocab) makesAnchor(url string) bool {
 	return false
 }
 
+// anchorFits 는 링크가 조각 경계를 넘을 때마다 다시 여는 몫이 감당할 만한가다 — 주소가 한도의 1/4
+// 이하이거나, 링크 전체가 한 통에 들어가 경계를 많아야 한 번 넘는가. 주소도 길고 글도 길면 조각마다
+// 여는 태그만 다시 쓰다 출력이 입력의 수천 배가 된다. makesAnchor 는 글을 보기 전에도 묻는 자리가
+// 있어서 주소만 본다. 러스트 쪽 anchor_fits.
+func (v vocab) anchorFits(text, url string) bool {
+	var wrap int
+	switch v.channel {
+	case TelegramHTML:
+		wrap = len(`<a href=""></a>`)
+	case SlackMrkdwn:
+		wrap = len("<|>")
+	default:
+		return true
+	}
+	open := escapedLen(url) + wrap
+	return open <= v.limit/4 || open+utf8.RuneCountInString(text) <= v.limit
+}
+
 // link 는 링크를 적는다. 텍스트는 이미 렌더된 것을 받는다.
 func (v vocab) link(text, url string, out *[]byte) {
 	switch v.channel {
@@ -398,7 +416,7 @@ func (v vocab) link(text, url string, out *[]byte) {
 		// 한도를 넘는 주소는 링크로 내지 않는다. 여는 태그 하나가 메시지를 다 차지하면
 		// 조각을 아무리 나눠도 내용이 한 글자도 안 들어간다. 주소는 괄호에 넣어 글로
 		// 내보낸다 — 링크는 죽어도 내용은 산다.
-		if !v.makesAnchor(url) {
+		if !v.makesAnchor(url) || !v.anchorFits(text, url) {
 			v.unlinked(text, url, out)
 			return
 		}
@@ -423,7 +441,7 @@ func (v vocab) link(text, url string, out *[]byte) {
 	case SlackMrkdwn:
 		// <주소|글> 이다. 스킴이 없는 주소(./a.md)와 한도를 넘는 주소는 글과 주소를 둔다(makesAnchor).
 		// 주소 안의 | 는 글과 주소를 가르는 자리라 퍼센트로 쓰고, & < > 는 엔티티로 쓴다.
-		if !v.makesAnchor(url) {
+		if !v.makesAnchor(url) || !v.anchorFits(text, url) {
 			v.unlinked(text, url, out)
 			return
 		}

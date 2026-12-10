@@ -110,7 +110,7 @@ func splitHard(text string, limit int, v vocab) []string {
 				// 조각이 태그를 하나 더 열었을 때 그 태그를 닫을 자리가 남지 않는다.
 				probe := m.clone()
 				probe.feed(rest, v)
-				budget := max(limit-probe.reserve(), 0)
+				budget := max(limit-probe.cappedCloseLen(limit, v), 0)
 				n := utf8.RuneCountInString(rest)
 				if length+n <= budget {
 					m = probe
@@ -126,17 +126,17 @@ func splitHard(text string, limit int, v vocab) []string {
 					// 끊어도 자리가 안 생겼다 — 다시 연 마크업이 그만큼 도로 먹은 것이다.
 					// 아래 글자 단위 경로로 내려가 반드시 한 글자는 소비한다.
 				}
-				// 공백 하나 없는 덩어리다 — 글자로 끊는다. 예산이 0 이면 이 덩어리가 여는
-				// 태그가 한도만 하다는 뜻이라, 지금 열려 있는 것 기준으로 최대한 담는다.
+				// 공백 하나 없는 덩어리다 — 글자로 끊는다. 예산이 0 이면 이 덩어리를 넣은 뒤 닫는
+				// 몫만으로 한도가 찬다는 뜻이라, 지금 열려 있는 것 기준으로 최대한 담는다.
 				room := budget
 				if budget == 0 {
-					room = max(limit-m.reserve(), 0)
+					room = max(limit-m.closeLen(), 0)
 				}
 				take := max(room-length, 1)
 				// 예산은 실제로 끊는 자리의 마크업으로 다시 잰다. budget 은 덩어리 전체를 먹인
 				// 뒤의 것이라, 닫는 마커가 덩어리 끝에 있으면 "열린 것 없음"으로 잰다 — 그러면
 				// 한도까지 채운 뒤 cut 이 닫는 마커를 붙여 한도를 넘긴다. 자른 앞부분만 먹여 보고,
-				// 닫고 다시 여는 몫이 안 들어가면 그만큼 덜 담는다.
+				// 닫는 몫이 안 들어가면 그만큼 덜 담는다.
 				var end int
 				var cutProbe markup
 				for {
@@ -146,10 +146,10 @@ func splitHard(text string, limit int, v vocab) []string {
 					}
 					cutProbe = m.clone()
 					cutProbe.feed(rest[:end], v)
-					reserve := cutProbe.reserve()
+					reserve := cutProbe.cappedCloseLen(limit, v)
 					need := length + utf8.RuneCountInString(rest[:end]) + reserve
-					// 다시 열 수 없을 만큼 큰 마크업(budget == 0, 한도만 한 여는 태그)은 줄여 봐야
-					// 소용없다 — cut 이 버린다. 한 글자씩 조각만 쏟아지니 그대로 간다.
+					// 닫는 몫만으로 한도가 차는 마크업(budget == 0)은 줄여 봐야 소용없다 — cut 이
+					// 버린다. 한 글자씩 조각만 쏟아지니 그대로 간다.
 					if need <= limit || take == 1 || budget == 0 || reserve >= limit {
 						break
 					}
@@ -333,6 +333,19 @@ func (sp span) writeClose(out *[]byte) {
 	sp.writeOpen(out)
 }
 
+// closeLen 은 닫는 데 드는 글자 수다.
+func (sp span) closeLen() int {
+	switch {
+	case sp.link:
+		return 1
+	case sp.isTag():
+		return len(sp.marker) + 1
+	case sp.marker != "":
+		return len(sp.marker)
+	}
+	return sp.run
+}
+
 // reopenLen 은 닫고 다시 여는 데 드는 글자 수다.
 func (sp span) reopenLen() int {
 	switch {
@@ -488,21 +501,50 @@ func (m *markup) feedFence(s string) {
 	}
 }
 
-// reserve 는 지금 끊으면 닫고 다시 여는 데 드는 글자 수다. 미리 빼 두지 않으면 한도를 넘긴다.
-func (m *markup) reserve() int {
+// closeLen 은 지금 끊으면 닫는 데 드는 글자 수다. 미리 빼 두지 않으면 닫고 나서 한도를 넘긴다.
+//
+// 다시 여는 몫은 세지 않는다 — 다시 연 앞부분은 이미 조각 길이에 들어 있고, 다음 조각에서 여는 것은
+// 그 조각의 몫이다. 그것까지 빼면 다시 여는 몫이 두 번 빠져, 주소가 한도의 절반쯤인 링크 안에서는
+// 조각마다 내용이 한 글자씩만 들어갔다. 러스트 쪽 close_len.
+func (m *markup) closeLen() int {
 	n := 0
 	for _, t := range m.tags {
-		n += utf8.RuneCountInString(t.name) + 3 + utf8.RuneCountInString(t.full)
+		n += utf8.RuneCountInString(t.name) + 3
 	}
 	if m.hasFence {
-		// 닫는 펜스 + 다시 여는 펜스.
-		n += 4 + 4 + utf8.RuneCountInString(m.fence)
+		n += 4 // 닫는 펜스 — 줄바꿈과 백틱 셋
 	}
-	// 스팬은 닫는 마커와 다시 여는 마커, 두 번.
 	for _, sp := range m.openSpans() {
-		n += sp.reopenLen()
+		n += sp.closeLen()
 	}
 	return n
+}
+
+// cappedCloseLen 은 closeLen 과 같되, 이월하는 마크업(닫고 다시 여는 몫)이 한도의 절반을 넘으면 먼저
+// 버린다(마크다운 채널). 닫고 다시 여는 몫만으로 조각이 거의 차면 출력이 입력의 수천 배가 된다.
+// 텔레그램과 mrkdwn 은 버리면 뒤의 닫는 태그·`>` 가 짝 없이 남아서 버리지 않고, 크게 이월하는 링크를
+// 렌더러가 막는다(vocab.anchorFits). 두 몫을 한 번에 잰다 — openSpans 는 블록의 스팬을 다 훑어서 따로
+// 재면 분할이 두 배 느려진다. 러스트 쪽 capped_close_len.
+func (m *markup) cappedCloseLen(limit int, v vocab) int {
+	closing, carried := 0, 0
+	for _, t := range m.tags {
+		n := utf8.RuneCountInString(t.name) + 3
+		closing += n
+		carried += n + utf8.RuneCountInString(t.full)
+	}
+	if m.hasFence {
+		closing += 4
+		carried += 4 + 4 + utf8.RuneCountInString(m.fence)
+	}
+	for _, sp := range m.openSpans() {
+		closing += sp.closeLen()
+		carried += sp.reopenLen()
+	}
+	if carried*2 > limit && v.channel != TelegramHTML && v.channel != SlackMrkdwn {
+		m.forget()
+		return 0
+	}
+	return closing
 }
 
 func (m *markup) closeAll(out *[]byte, v vocab) {
@@ -521,7 +563,8 @@ func (m *markup) closeAll(out *[]byte, v vocab) {
 	}
 }
 
-// forget 은 열린 것을 없던 일로 한다. 이미 닫아서 내보낸 뒤에만 부른다.
+// forget 은 열린 것을 없던 일로 한다 — 닫지도 다시 열지도 않는다. 이미 닫아서 내보냈거나(cut), 닫는
+// 것까지 포기한 마크업(cappedCloseLen)에만 쓴다.
 func (m *markup) forget() {
 	m.tags = m.tags[:0]
 	m.hasFence, m.fence = false, ""

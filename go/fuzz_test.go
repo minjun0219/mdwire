@@ -39,6 +39,9 @@ var fuzzPieces = []string{
 	"[x](javascript:alert(1))", "[m](MAILTO:a@b.c)", `<span onclick="x">`, "</span>", "<SUB>", "```x\" y=\"z\n", "4***-****-003*",
 	// 한국어 조사 앞 강조 — 러스트 쪽 PIECES 와 같다.
 	"**설정(config)**을", "값**(합계)**를", "***중요(필수)***를", "x**(y)**z", "2**(n-1)", "「", "」", "**「캐시」**가",
+	// 조각마다 다시 여는 몫이 큰 마크업 — 러스트 쪽 PIECES 와 같다.
+	"[긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크](https://a.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)",
+	"<sub><sub><sub><sub><sub><sub><sub><sub>",
 }
 
 func fuzzDoc(r *xorshift) string {
