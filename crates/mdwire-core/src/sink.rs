@@ -548,7 +548,7 @@ fn scan_spans(ch: &[char], mrkdwn: bool) -> Vec<Span> {
                 }
                 Some((name, true, len)) => {
                     if open.last().map(|o| o.0) == Some(SpanKind::Tag(name)) {
-                        let (kind, start) = open.pop().expect("방금 확인했다");
+                        let (kind, start) = open.pop().expect("the top of the stack was just checked");
                         spans.push(Span { kind, start, end: i + len });
                     }
                     i += len;
@@ -592,7 +592,7 @@ fn scan_spans(ch: &[char], mrkdwn: bool) -> Vec<Span> {
         for m in markers {
             let kind = SpanKind::Emph(m);
             if closes && open.last().map(|o| o.0) == Some(kind) {
-                let (_, start) = open.pop().expect("방금 확인했다");
+                let (_, start) = open.pop().expect("the top of the stack was just checked");
                 spans.push(Span { kind, start, end: at + m.len() });
             } else if opens {
                 open.push((kind, at));
