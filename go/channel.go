@@ -62,7 +62,8 @@ const (
 	// escaping, schemes and HTMLOptions — except that tables and code blocks
 	// carry inline styles, since mail clients drop <style>. Only what keeps
 	// the structure readable: cell borders and padding, and
-	// white-space:pre-wrap so long code lines wrap on a phone. Colors and
+	// white-space:pre-wrap so long code lines wrap in clients that do not
+	// wrap them on their own (the Gmail iOS app already does). Colors and
 	// fonts are left to the sender. No limit — an email is one message.
 	// Placed last so existing values do not shift.
 	EmailHTML

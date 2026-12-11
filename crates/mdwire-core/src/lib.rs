@@ -78,8 +78,9 @@ pub enum Channel {
     /// An HTML body for email. The same output as [`Channel::Html`] — same escaping, schemes and
     /// [`HtmlOptions`] — except that tables and code blocks carry inline styles, since mail clients
     /// drop `<style>`. Only what keeps the structure readable: cell borders and padding, and
-    /// `white-space:pre-wrap` so long code lines wrap on a phone. Colors and fonts are left to the
-    /// sender. No limit — an email is one message.
+    /// `white-space:pre-wrap` so long code lines wrap in clients that do not wrap them on their own
+    /// (the Gmail iOS app already does). Colors and fonts are left to the sender. No limit — an
+    /// email is one message.
     EmailHtml,
 }
 
