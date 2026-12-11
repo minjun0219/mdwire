@@ -1,0 +1,72 @@
+# Patch releases only, once a week, one pull request per ecosystem. Minor and
+# major updates are taken by hand, where they get read before they land.
+# 패치만 매주 한 번, 생태계마다 PR 하나로 받는다. minor·major 는 읽고 들이도록
+# 손으로 올린다.
+#
+# `allow` limits version updates alone: security updates still arrive for any
+# semver level. Merging a cargo pull request opens a release pull request,
+# because Cargo.lock counts as a shipped file (scripts/prepare-release.sh).
+# `allow` 는 버전 업데이트에만 걸린다 — 보안 업데이트는 semver 단계와 상관없이
+# 지금처럼 온다. cargo PR 을 머지하면 Cargo.lock 이 배포물이라
+# (scripts/prepare-release.sh) 릴리스 PR 이 열린다.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    # The workspace root; every crate under crates/ comes with it.
+    # 워크스페이스 루트다 — crates/ 아래 크레이트가 다 따라온다.
+    directory: "/"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-patch
+    groups:
+      patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore(deps)
+
+  - package-ecosystem: npm
+    # The docs site, a pnpm package of its own.
+    # 문서 사이트다 — 따로 선 pnpm 패키지다.
+    directory: "/site"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-patch
+    # site-bump.yml raises this one a day after each release.
+    # 이건 릴리스 하루 뒤 site-bump.yml 이 올린다.
+    ignore:
+      - dependency-name: "@minjun0219/mdwire"
+    groups:
+      patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+    commit-message:
+      prefix: chore(deps)
+
+  - package-ecosystem: github-actions
+    # Most actions follow a major tag (`@v4`), so only the SHA-pinned ones see
+    # patch updates here.
+    # 대부분 메이저 태그(`@v4`)를 따라서, 여기서 패치가 오는 것은 SHA 로 고정한
+    # 액션뿐이다.
+    directory: "/"
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "*"
+        update-types:
+          - version-update:semver-patch
+    groups:
+      patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ci(deps)
