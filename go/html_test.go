@@ -3,6 +3,7 @@ package mdwire
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // innerHTML 로 들어가는 출력이다 — 러스트 쪽 html_output_is_safe_for_inner_html 과 같은 단언.
@@ -106,6 +107,49 @@ func TestCallerLimitOverridesTheChannelLimit(t *testing.T) {
 	input := "[문서](https://a.com/" + strings.Repeat("x", 300) + ")"
 	if out := strings.Join(RenderWith(input, TelegramHTML, Options{Limit: MinLimit}).Parts, ""); strings.Contains(out, "<a href") {
 		t.Fatalf("한도 256 에 300자 주소 링크: %s", out)
+	}
+}
+
+// 조각마다 다시 여는 마크업이 출력을 불리지 않는다 — 러스트 쪽 reopened_markup_does_not_amplify_output.
+// 주소가 한도의 절반쯤인 링크에 긴 글이 붙거나 원문 인라인 태그가 수천 겹이면 조각마다 마크업만 다시
+// 열다 내용이 한 글자씩만 들어갔다(텔레그램 43KB → 241MB).
+func TestReopenedMarkupDoesNotAmplifyOutput(t *testing.T) {
+	link := func(url int) string {
+		return "[" + strings.Repeat("a ", 20_000) + "](https://e.test/" + strings.Repeat("x", url) + ")"
+	}
+	cases := []struct {
+		ch    Channel
+		input string
+		limit int
+	}{
+		{TelegramHTML, link(3000), 0},
+		{TelegramHTML, link(4000), 0},
+		{TelegramHTML, link(120), MinLimit},
+		{SlackMrkdwn, link(2000), 0},
+		{GithubMarkdown, strings.Repeat("<sub>", 8000) + strings.Repeat("a ", 20_000), 0},
+		{GithubMarkdown, strings.Repeat("<sub>", 30) + strings.Repeat("a ", 2000), MinLimit},
+	}
+	for _, c := range cases {
+		limit := c.limit
+		if limit == 0 {
+			limit = c.ch.Limit()
+		}
+		parts := RenderWith(c.input, c.ch, Options{Limit: c.limit}).Parts
+		out := 0
+		for _, p := range parts {
+			n := utf8.RuneCountInString(p)
+			if n > limit {
+				t.Fatalf("%s: %d자 조각 — 한도 %d", c.ch.Name(), n, limit)
+			}
+			out += n
+		}
+		if in := utf8.RuneCountInString(c.input); out > in*2 {
+			t.Fatalf("%s: 입력 %d자가 출력 %d자", c.ch.Name(), in, out)
+		}
+	}
+	short := "[문서](https://e.test/" + strings.Repeat("x", 3000) + ")"
+	if out := strings.Join(Render(short, TelegramHTML), ""); !strings.Contains(out, "<a href") {
+		t.Fatalf("한 통에 들어가는 링크는 링크로 둔다: %.80s", out)
 	}
 }
 
