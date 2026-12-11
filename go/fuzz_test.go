@@ -214,6 +214,23 @@ func TestLongSpaceFreeSpanIsCutWithinTheLimit(t *testing.T) {
 	}
 }
 
+// 러스트 쪽 a_huge_block_full_of_spans_splits_in_linear_time 과 같다. 분할기가 단어마다 블록의 스팬을
+// 처음부터 훑으면 단어 수 × 스팬 수라서, 스팬 10만 개짜리 이 블록 하나에 몇 분이 걸렸다.
+func TestHugeBlockFullOfSpansSplitsInLinearTime(t *testing.T) {
+	input := "> " + strings.Repeat("**굵게** `코드` 값 ", 50_000)
+	for _, ch := range []Channel{SlackMarkdown, SlackMrkdwn, GithubMarkdown} {
+		parts := Render(input, ch)
+		if len(parts) < 2 {
+			t.Fatalf("%s: 한도를 넘겼는데 안 나뉘었다", ch.Name())
+		}
+		for _, p := range parts {
+			if n := utf8.RuneCountInString(p); n > ch.Limit() {
+				t.Fatalf("%s: %d자 조각 — 한도 %d", ch.Name(), n, ch.Limit())
+			}
+		}
+	}
+}
+
 // 살려 둔 원문 태그도 조각 경계에서 닫고 다시 연다 — 러스트 쪽 같은 이름의 테스트.
 func TestGithubKeptTagsSurviveSplitsAndMatchByName(t *testing.T) {
 	input := "x <sub>" + strings.Repeat("가나 ", 30000) + "</sub> 끝"
