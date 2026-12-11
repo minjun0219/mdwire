@@ -51,6 +51,10 @@ assert.ok(render(long, "slack-mrkdwn").length > 1, "slack-mrkdwn 기본 한도�
 const capped = render(long, "plain", { limit: 4096 });
 assert.ok(capped.length > 1 && capped.every((p) => [...p].length <= 4096), "limit 을 넘는 조각이 있다");
 assert.throws(() => render(long, "plain", { limit: 0 }), /limit/);
+// A one-message destination such as an email passes `Infinity` to never split. Over the bound, the error names the range.
+// 메일처럼 한 통으로 보내는 곳은 `Infinity` 로 나누지 않는다. 상한을 넘으면 오류가 범위를 알려 준다.
+assert.equal(render(long.repeat(10), "plain", { limit: Infinity }).length, 1, "limit: Infinity 는 나누지 않는다");
+assert.throws(() => render(long, "plain", { limit: Number.MAX_SAFE_INTEGER }), /from 1 to 4294967295, or Infinity/);
 // Email gets the html output plus inline styles, since mail clients drop <style>.
 // 메일은 html 출력에 인라인 스타일을 더한다 — 메일 클라이언트는 <style> 을 버린다.
 assert.deepEqual(render("| a |\n|--:|\n| 1 |", "email-html"), [
