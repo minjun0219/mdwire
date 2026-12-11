@@ -931,8 +931,9 @@ impl Inline {
         if (v.is_html() || v.html_emphasis()) && (tag.is_some() || br) {
             // 표 칸 첫머리는 `| ` 뒤라 줄 첫머리가 아니다.
             let at_line_start = !self.in_cell && self.prev_char(line, i).is_none_or(|c| c == '\n');
-            let tag_only_line = renders_empty(&rest[close + 1..], v);
-            let github_start = !v.is_html() && at_line_start && tag_only_line;
+            // 태그뿐인 줄인지는 줄 첫머리에서만 잰다 — `renders_empty` 는 줄 끝까지 훑어서, 태그마다
+            // 재면 `<sub><sub>…` 한 줄이 제곱 시간이 된다(브라우저 채널 500KB 에 20초 넘게).
+            let github_start = !v.is_html() && at_line_start && renders_empty(&rest[close + 1..], v);
             if closing && !v.is_html() && tag.is_some() && self.stripped_tags.last() == tag.as_ref() {
                 // 여는 쪽을 벗겼다 — 닫는 쪽만 남기지 않는다. **이름이 맞을 때만**이다 —
                 // `<sub>a <kbd>x</kbd></sub>` 의 `</kbd>` 를 벗기면 `</sub>` 만 홀로 남는다.

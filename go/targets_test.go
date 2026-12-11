@@ -86,6 +86,25 @@ func TestLongUnclosedBracketsPreserveText(t *testing.T) {
 	}
 }
 
+// 인라인 태그마다 "태그뿐인 줄인가"를 줄 끝까지 다시 재던 입력(브라우저 채널) — 러스트 쪽
+// long_runs_of_inline_tags_stay_linear.
+func TestLongRunsOfInlineTagsStayLinear(t *testing.T) {
+	for _, input := range []string{strings.Repeat("<sub>", 100_000), strings.Repeat("</sub>", 100_000)} {
+		if got := strings.Join(Render(input, HTML), ""); got != "<p></p>" {
+			t.Fatal(got)
+		}
+		s := NewStreamer(HTML)
+		var acc []byte
+		for i := 0; i < len(input); i += 4096 {
+			s.PushTo(input[i:min(i+4096, len(input))], &acc)
+		}
+		s.FinishTo(&acc)
+		if string(acc) != "<p></p>" {
+			t.Fatal("스트리밍이 완성본과 달라졌다")
+		}
+	}
+}
+
 // 닫히지 않은 `[[` 마다 위키링크의 `]]` 를 줄 끝까지 다시 찾던 입력(옵시디언) — 러스트 쪽
 // long_unclosed_wikilinks_preserve_text.
 func TestLongUnclosedWikilinksPreserveText(t *testing.T) {

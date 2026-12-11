@@ -1666,6 +1666,20 @@ fn long_unclosed_wikilinks_preserve_text() {
     assert_eq!(o("[[]][[5~6]]"), "[[]][[5~6]]");
 }
 
+/// 인라인 태그마다 "태그뿐인 줄인가"를 줄 끝까지 다시 재던 입력(브라우저 채널). 짝 없는 태그는 내용이 없어
+/// 빈 문단이 된다. 큰 줄을 완성본과 스트리밍 끝에서 본다.
+#[test]
+fn long_runs_of_inline_tags_stay_linear() {
+    for input in ["<sub>".repeat(100_000), "</sub>".repeat(100_000)] {
+        assert_eq!(one(&input, Channel::Html), "<p></p>");
+        let mut s = Streamer::new(Channel::Html);
+        let mut acc = String::new();
+        for chunk in input.as_bytes().chunks(4096) { s.push_into(std::str::from_utf8(chunk).unwrap(), &mut acc); }
+        s.finish_into(&mut acc);
+        assert_eq!(acc, "<p></p>");
+    }
+}
+
 /// 라벨 재귀가 프로세스를 죽이던 입력. 한도 뒤의 원문도 HTML 본문으로 escape해야 한다.
 #[test]
 fn deeply_nested_targets_do_not_exhaust_the_stack() {
