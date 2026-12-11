@@ -35,7 +35,7 @@ use wasm_bindgen::prelude::*;
 const OPTIONS_TS: &str = r#"
 /** Conversion options. Anything omitted uses the channel's default. */
 export interface RenderOptions {
-  /** Part size limit (in characters). Defaults to the channel's limit; for example, 4096 when sending plain to Telegram. Streaming does not split. */
+  /** Part size limit (in characters): an integer from 1 to 4294967295, or `Infinity` to never split (for a one-message destination such as an email body). Defaults to the channel's limit; for example, 4096 when sending plain to Telegram. Streaming does not split. */
   limit?: number;
   /** Policy for the browser channel ("html"). The defaults are the most conservative. */
   html?: {
@@ -287,13 +287,19 @@ fn parse_options(options: Option<RenderOptions>) -> Result<Options, JsError> {
     Ok(out)
 }
 
-/// JS 숫자를 한도로 읽는다. 1 이상의 정수만 받는다 — `NaN`·소수·음수를 조용히 깎으면 호출자
-/// 실수가 한 글자짜리 조각 폭탄이 된다.
+/// Reads a JS number as a part limit: an integer from 1 to `u32::MAX`, or `Infinity` for no split.
+/// Silently truncating `NaN`, fractions or negatives would turn a caller's mistake into a flood of
+/// one-character parts. `Infinity` maps to `usize::MAX`, the same "no split" the `html` channel uses.
+/// JS 숫자를 한도로 읽는다. 1 이상 `u32::MAX` 이하의 정수, 또는 나누지 않는 `Infinity` 만 받는다.
+/// `NaN`·소수·음수를 조용히 깎으면 호출자 실수가 한 글자짜리 조각 폭탄이 된다. `Infinity` 는
+/// `html` 채널이 "나누지 않음" 으로 쓰는 `usize::MAX` 로 옮긴다.
 fn limit_of(n: f64) -> Result<usize, String> {
-    if n.is_finite() && n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 {
+    if n == f64::INFINITY {
+        Ok(usize::MAX)
+    } else if n.is_finite() && n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 {
         Ok(n as usize)
     } else {
-        Err(format!("limit must be a positive integer: {n}"))
+        Err(format!("limit must be an integer from 1 to {}, or Infinity: {n}", u32::MAX))
     }
 }
 
@@ -308,6 +314,14 @@ mod tests {
         assert!(channel_of("없는채널").is_err());
         assert_eq!(limit_of(4096.0), Ok(4096));
         assert!(limit_of(0.0).is_err() && limit_of(1.5).is_err() && limit_of(f64::NAN).is_err());
+        assert_eq!(limit_of(f64::INFINITY), Ok(usize::MAX));
+        assert!(limit_of(f64::NEG_INFINITY).is_err());
+        // The error names the range so a caller who passed `Number.MAX_SAFE_INTEGER` can fix it.
+        // `Number.MAX_SAFE_INTEGER` 를 넘긴 호출자가 고칠 수 있게 오류에 범위를 적는다.
+        assert_eq!(
+            limit_of(9007199254740991.0),
+            Err("limit must be an integer from 1 to 4294967295, or Infinity: 9007199254740991".into())
+        );
     }
 
     #[test]

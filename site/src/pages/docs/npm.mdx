@@ -4,6 +4,7 @@ title: npm (JS · React)
 description: The @minjun0219/mdwire package — render, renderWithReport, Streamer, and the React and events entry points.
 ---
 import Badges from "../../components/Badges.astro";
+import Next from "../../components/Next.astro";
 
 
 # npm — `@minjun0219/mdwire`
@@ -95,8 +96,11 @@ interface RenderOptions {
 }
 ```
 
-An unknown channel name, an unknown `html` value, or a `limit` that is not a positive
-integer throws an `Error`.
+`limit: Infinity` never splits — for a destination that takes the whole answer as one message, such as an
+email body. <Next />
+
+An unknown channel name, an unknown `html` value, or a `limit` that is not an integer from 1 to
+4,294,967,295 (or `Infinity`) throws an `Error`.
 
 ## `Repairs`
 

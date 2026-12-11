@@ -4,6 +4,7 @@ title: npm (JS · React)
 description: "@minjun0219/mdwire 패키지의 render, renderWithReport, Streamer, 그리고 React · events 진입점을 설명합니다."
 ---
 import Badges from "../../../components/Badges.astro";
+import Next from "../../../components/Next.astro";
 
 
 # npm — `@minjun0219/mdwire`
@@ -95,7 +96,10 @@ interface RenderOptions {
 }
 ```
 
-모르는 채널 이름, 모르는 `html` 값, 1 이상의 정수가 아닌 `limit` 을 주면 `Error` 를 던집니다.
+`limit: Infinity` 를 주면 나누지 않습니다. 메일 본문처럼 답 전체를 한 통으로 보내는 곳에 씁니다. <Next />
+
+모르는 채널 이름, 모르는 `html` 값, 1 이상 4,294,967,295 이하의 정수(또는 `Infinity`)가 아닌 `limit` 을 주면
+`Error` 를 던집니다.
 
 ## `Repairs`
 
