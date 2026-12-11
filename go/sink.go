@@ -1,6 +1,7 @@
 package mdwire
 
 import (
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -98,6 +99,8 @@ func splitHard(text string, limit int, v vocab) []string {
 	var cur []byte
 	length := 0
 	m := newMarkup()
+	// 탐침은 하나를 돌려 쓴다 — 단어마다 새로 복제하면 그만큼 할당한다(cloneFrom).
+	probe := newMarkup()
 	if v.channel != TelegramHTML && !v.isPlain() {
 		m.spans = scanSpans(text, v.isMrkdwn())
 	}
@@ -108,12 +111,12 @@ func splitHard(text string, limit int, v vocab) []string {
 			for len(rest) > 0 {
 				// 넣고 난 뒤의 마크업으로 예산을 잡는다. 넣기 전 상태로 재면 이번에 들어가는
 				// 조각이 태그를 하나 더 열었을 때 그 태그를 닫을 자리가 남지 않는다.
-				probe := m.clone()
+				probe.cloneFrom(&m)
 				probe.feed(rest, v)
 				budget := max(limit-probe.cappedCloseLen(limit, v), 0)
 				n := utf8.RuneCountInString(rest)
 				if length+n <= budget {
-					m = probe
+					m, probe = probe, m
 					length += pushAfterReopen(&cur, rest, &m)
 					break
 				}
@@ -138,15 +141,14 @@ func splitHard(text string, limit int, v vocab) []string {
 				// 한도까지 채운 뒤 cut 이 닫는 마커를 붙여 한도를 넘긴다. 자른 앞부분만 먹여 보고,
 				// 닫는 몫이 안 들어가면 그만큼 덜 담는다.
 				var end int
-				var cutProbe markup
 				for {
 					end = runeOffset(rest, take)
 					if v.entities() {
 						end = entityCut(rest, end)
 					}
-					cutProbe = m.clone()
-					cutProbe.feed(rest[:end], v)
-					reserve := cutProbe.cappedCloseLen(limit, v)
+					probe.cloneFrom(&m)
+					probe.feed(rest[:end], v)
+					reserve := probe.cappedCloseLen(limit, v)
 					need := length + utf8.RuneCountInString(rest[:end]) + reserve
 					// 닫는 몫만으로 한도가 차는 마크업(budget == 0)은 줄여 봐야 소용없다 — cut 이
 					// 버린다. 한 글자씩 조각만 쏟아지니 그대로 간다.
@@ -155,7 +157,7 @@ func splitHard(text string, limit int, v vocab) []string {
 					}
 					take -= min(need-limit, take-1)
 				}
-				m = cutProbe
+				m, probe = probe, m
 				length += pushAfterReopen(&cur, rest[:end], &m)
 				rest = rest[end:]
 				if len(rest) > 0 {
@@ -287,6 +289,14 @@ type markup struct {
 	spans []span
 	// 지금까지 먹인 글자 수. spans 의 위치와 맞춰 본다.
 	pos int
+	// 아직 시작하지 않은 첫 스팬의 자리. spans 는 시작 위치 순이고 pos 는 늘기만 해서, 지나간
+	// 스팬은 다시 볼 일이 없다.
+	next int
+	// 지금 열려 있는 스팬, spans 순서대로. 단어마다 spans 전체를 훑지 않으려고 들고 있다 —
+	// 그러면 스팬이 많은 큰 블록이 제곱 시간이 된다.
+	open []span
+	// open 가운데 가장 먼저 닫히는 위치. pos 가 여기 닿기 전에는 닫힌 것을 찾을 필요가 없다.
+	openUntil int
 	// 다시 열 수 없어 버린 뒤다. 그 뒤로는 스팬을 닫지도 열지도 않는다.
 	dropped bool
 	// 방금 마크다운 마커를 다시 열었고 아직 내용이 안 붙았다.
@@ -397,14 +407,17 @@ func emphTagAt(ch []rune, at int) (string, bool, int) {
 
 func newMarkup() markup {
 	// 블록은 줄 첫머리에서 시작한다.
-	return markup{atLineStart: true}
+	return markup{atLineStart: true, openUntil: math.MaxInt}
 }
 
-// clone 은 복제다. spans 는 읽기만 하므로 배열을 공유한다 — 단어마다 복제하는 자리라 복사하면
-// 조각 크기에 비례해 는다.
-func (m markup) clone() markup {
-	m.tags = append([]tag(nil), m.tags...)
-	return m
+// cloneFrom 은 src 를 그대로 옮겨 담는다. 받는 쪽이 이미 가진 배열을 다시 써서, 같은 탐침을
+// 돌려 쓰면 단어마다 할당하지 않는다. spans 는 읽기만 하므로 배열을 공유한다. tags · open 은 각
+// 마크업이 혼자 쓰고 제자리에서 고친다 — 그래서 마크업끼리는 대입하지 않고 맞바꾸기만 한다.
+func (m *markup) cloneFrom(src *markup) {
+	tags, open := m.tags, m.open
+	*m = *src
+	m.tags = append(tags[:0], src.tags...)
+	m.open = append(open[:0], src.open...)
 }
 
 func (m *markup) feed(s string, v vocab) {
@@ -413,21 +426,44 @@ func (m *markup) feed(s string, v vocab) {
 	} else {
 		m.feedFence(s)
 		m.pos += utf8.RuneCountInString(s)
+		m.advanceSpans()
 	}
 }
 
-// openSpans 는 지금 위치에서 열려 있는 스팬이다. 바깥부터 순서대로.
+// advanceSpans 는 pos 까지 온 만큼 열린 스팬을 고친다 — 시작한 것을 넣고 끝난 것을 뺀다.
+func (m *markup) advanceSpans() {
+	if m.dropped {
+		return
+	}
+	starts := m.next < len(m.spans) && m.spans[m.next].start < m.pos
+	if !starts && m.pos < m.openUntil {
+		return
+	}
+	open := m.open[:0]
+	for _, sp := range m.open {
+		if m.pos < sp.end {
+			open = append(open, sp)
+		}
+	}
+	for ; m.next < len(m.spans) && m.spans[m.next].start < m.pos; m.next++ {
+		// 이번에 먹인 글 안에서 열리고 닫힌 스팬은 끊을 자리에 걸리지 않는다.
+		if sp := m.spans[m.next]; m.pos < sp.end {
+			open = append(open, sp)
+		}
+	}
+	m.open = open
+	m.openUntil = math.MaxInt
+	for _, sp := range open {
+		m.openUntil = min(m.openUntil, sp.end)
+	}
+}
+
+// openSpans 는 지금 위치에서 열려 있는 스팬이다. 바깥부터 순서대로. 돌려준 슬라이스는 고치지 않는다.
 func (m *markup) openSpans() []span {
 	if m.dropped {
 		return nil
 	}
-	var out []span
-	for _, sp := range m.spans {
-		if sp.start < m.pos && m.pos < sp.end {
-			out = append(out, sp)
-		}
-	}
-	return out
+	return m.open
 }
 
 func (m *markup) feedHTML(s string) {

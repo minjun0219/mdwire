@@ -112,6 +112,8 @@ fn split_hard(text: &str, limit: usize, v: &Vocab) -> Vec<String> {
     let mut cur = String::new();
     let mut len = 0usize;
     let mut markup = Markup::default();
+    // 탐침은 하나를 돌려 쓴다 — 단어마다 새로 복제하면 그만큼 할당한다(`Markup::copy_from`).
+    let mut probe = Markup::default();
     if v.channel != Channel::TelegramHtml && !v.is_plain() {
         // 글자 벡터는 한 번만 만든다. `mrkdwn` 은 링크를 다시 열 때 주소를 이 글에서 옮겨 적어서
         // (`SpanKind::Link`) 그대로 들고 간다.
@@ -129,12 +131,12 @@ fn split_hard(text: &str, limit: usize, v: &Vocab) -> Vec<String> {
                 // **넣고 난 뒤의 마크업으로 예산을 잡는다.** 넣기 전 상태로 재면,
                 // 이번에 들어가는 조각이 태그를 하나 더 열었을 때 그 태그를 닫을 자리가
                 // 남지 않는다 — 그러면 닫고 나서 한도를 넘는다.
-                let mut probe = markup.clone();
+                probe.copy_from(&markup);
                 probe.feed(rest, v);
                 let budget = limit.saturating_sub(probe.capped_close_len(limit, v));
                 let n = rest.chars().count();
                 if len + n <= budget {
-                    markup = probe;
+                    std::mem::swap(&mut markup, &mut probe);
                     len += push_after_reopen(&mut cur, rest, &mut markup);
                     break;
                 }
@@ -160,21 +162,21 @@ fn split_hard(text: &str, limit: usize, v: &Vocab) -> Vec<String> {
                 // 끝에 있으면 "열린 것 없음"으로 잰다. 그러면 한도까지 채운 뒤 `cut` 이 닫는
                 // 마커를 붙여 한도를 넘긴다(4,100자 텔레그램 조각). 자른 앞부분만 먹여 보고,
                 // 닫는 몫이 안 들어가면 그만큼 덜 담는다.
-                let (end, probe) = loop {
+                let end = loop {
                     let end = rest.char_indices().nth(take).map_or(rest.len(), |(i, _)| i);
                     let end = if v.entities() { entity_cut(rest, end) } else { end };
-                    let mut probe = markup.clone();
+                    probe.copy_from(&markup);
                     probe.feed(&rest[..end], v);
                     let reserve = probe.capped_close_len(limit, v);
                     let need = len + rest[..end].chars().count() + reserve;
                     // 닫는 몫만으로 한도가 차는 마크업(`budget == 0`)은 줄여 봐야 소용없다 — `cut`
                     // 이 버린다. 한 글자씩 조각만 쏟아지니 그대로 간다.
                     if need <= limit || take == 1 || budget == 0 || reserve >= limit {
-                        break (end, probe);
+                        break end;
                     }
                     take -= (need - limit).min(take - 1);
                 };
-                markup = probe;
+                std::mem::swap(&mut markup, &mut probe);
                 len += push_after_reopen(&mut cur, &rest[..end], &mut markup);
                 rest = &rest[end..];
                 if !rest.is_empty() {
@@ -265,7 +267,6 @@ fn cut(
 }
 
 /// 지금 열려 있는 마크업. 조각을 끊을 때 닫고 다시 열려고 들고 있는다.
-#[derive(Clone)]
 struct Markup {
     /// 열린 HTML 태그. (이름, 여는 태그 전체)
     tags: Vec<(String, String)>,
@@ -297,6 +298,17 @@ struct Markup {
     spans: std::rc::Rc<[Span]>,
     /// 지금까지 먹인 글자 수. `spans` 의 위치와 맞춰 본다.
     pos: usize,
+    /// 아직 시작하지 않은 첫 스팬의 자리. `spans` 는 시작 위치 순이고 `pos` 는 늘기만 해서,
+    /// 지나간 스팬은 다시 볼 일이 없다.
+    next: usize,
+    /// 지금 열려 있는 스팬, `spans` 순서대로.
+    ///
+    /// **단어마다 `spans` 전체를 훑지 않으려고 들고 있다.** 분할기는 단어마다 예산을 재는데,
+    /// 그때마다 블록의 스팬을 처음부터 걸러 내면 스팬이 많은 큰 블록이 제곱 시간이 된다
+    /// (5.8MB 블록 하나에 1분).
+    open: Vec<Span>,
+    /// `open` 가운데 가장 먼저 닫히는 위치. `pos` 가 여기 닿기 전에는 닫힌 것을 찾을 필요가 없다.
+    open_until: usize,
     /// 다시 열 수 없어 버린 뒤다. 그 뒤로는 스팬을 닫지도 열지도 않는다.
     dropped: bool,
     /// 블록의 글자. `mrkdwn` 링크를 다시 열 때만 쓴다 — 여는 쪽이 `<주소|` 라 주소를 옮겨 적어야 한다.
@@ -612,6 +624,9 @@ impl Default for Markup {
             at_line_start: true,
             spans: std::rc::Rc::from(Vec::new()),
             pos: 0,
+            next: 0,
+            open: Vec::new(),
+            open_until: usize::MAX,
             dropped: false,
             chars: std::rc::Rc::from(Vec::new()),
             fresh: false,
@@ -620,20 +635,73 @@ impl Default for Markup {
 }
 
 impl Markup {
+    /// `src` 를 그대로 옮겨 담는다. `clone` 과 같지만 **이미 가진 버퍼를 다시 쓴다** — 분할기는
+    /// 단어마다 탐침을 떠서 재 보는데, 매번 새로 복제하면 열린 태그·스팬 목록을 단어마다 할당한다.
+    fn copy_from(&mut self, src: &Markup) {
+        // 필드를 다 풀어 쓴다 — 필드가 늘면 여기서 컴파일이 멈춰서 옮기기를 빠뜨리지 않는다.
+        let Markup {
+            tags,
+            fence,
+            partial,
+            at_line_start,
+            spans,
+            pos,
+            next,
+            open,
+            open_until,
+            dropped,
+            chars,
+            fresh,
+        } = src;
+        self.tags.clone_from(tags);
+        self.fence.clone_from(fence);
+        self.partial.clone_from(partial);
+        self.at_line_start = *at_line_start;
+        self.spans.clone_from(spans);
+        self.pos = *pos;
+        self.next = *next;
+        self.open.clone_from(open);
+        self.open_until = *open_until;
+        self.dropped = *dropped;
+        self.chars.clone_from(chars);
+        self.fresh = *fresh;
+    }
+
     fn feed(&mut self, s: &str, v: &Vocab) {
         if v.channel == Channel::TelegramHtml {
             self.feed_html(s);
         } else {
             self.feed_fence(s);
             self.pos += s.chars().count();
+            self.advance_spans();
         }
+    }
+
+    /// `pos` 까지 온 만큼 열린 스팬을 고친다 — 시작한 것을 넣고 끝난 것을 뺀다.
+    fn advance_spans(&mut self) {
+        if self.dropped {
+            return;
+        }
+        let pos = self.pos;
+        let starts = self.spans.get(self.next).is_some_and(|sp| sp.start < pos);
+        if !starts && pos < self.open_until {
+            return;
+        }
+        self.open.retain(|sp| pos < sp.end);
+        while let Some(sp) = self.spans.get(self.next).filter(|sp| sp.start < pos) {
+            // 이번에 먹인 글 안에서 열리고 닫힌 스팬은 끊을 자리에 걸리지 않는다.
+            if pos < sp.end {
+                self.open.push(*sp);
+            }
+            self.next += 1;
+        }
+        self.open_until = self.open.iter().map(|sp| sp.end).min().unwrap_or(usize::MAX);
     }
 
     /// 지금 위치에서 열려 있는 스팬. 바깥부터 순서대로.
     fn open_spans(&self) -> impl Iterator<Item = &Span> {
-        let pos = self.pos;
         let dropped = self.dropped;
-        self.spans.iter().filter(move |sp| !dropped && sp.start < pos && pos < sp.end)
+        self.open.iter().filter(move |_| !dropped)
     }
 
     fn feed_html(&mut self, s: &str) {
