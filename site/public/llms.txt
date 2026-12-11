@@ -14,6 +14,7 @@ Channels (the name each API takes):
 - `obsidian-markdown` — Obsidian note, the same Markdown as `github-markdown` with wikilinks (`[[note]]`) left as written, and not split (no limit)
 - `plain` — plain text
 - `html` — HTML for the browser, safe to set as `innerHTML`: text is escaped and, by default, only `http(s)`/`mailto` links become `<a>` (line breaks, images and allowed schemes are options)
+- `email-html` — HTML for an email body: the `html` output plus the inline styles mail clients keep (table borders and cell padding, wrapped code lines); no limit
 
 Use mdwire when:
 

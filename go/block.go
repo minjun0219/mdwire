@@ -1297,7 +1297,7 @@ func (t *table) render(v vocab, repairs *Repairs, out *[]byte) []int {
 	from := len(*out)
 
 	if v.isHTML() {
-		writeHTMLTable(out, cells, t.align)
+		writeHTMLTable(out, cells, t.align, v.email)
 		return nil
 	}
 	if v.xmlTables() {
@@ -1539,9 +1539,16 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// writeHTMLTable 은 표를 <table> 로 낸다(HTML). 칸은 이미 이스케이프·렌더된 것을 받는다.
-func writeHTMLTable(out *[]byte, cells [][]string, al []align) {
-	*out = append(*out, "<table>"...)
+// writeHTMLTable writes a table as <table> (HTML). Cells arrive already escaped and rendered. For
+// email, the table and every cell carry inline styles, and alignment joins the cell's one style.
+// writeHTMLTable 은 표를 <table> 로 낸다(HTML). 칸은 이미 이스케이프·렌더된 것을 받는다. 메일이면
+// 표와 칸마다 인라인 스타일을 달고, 정렬은 칸의 style 하나에 이어 적는다.
+func writeHTMLTable(out *[]byte, cells [][]string, al []align, email bool) {
+	if email {
+		*out = append(*out, `<table style="`+emailTableStyle+`">`...)
+	} else {
+		*out = append(*out, "<table>"...)
+	}
 	for r, row := range cells {
 		tag := "td"
 		if r == 0 {
@@ -1555,13 +1562,25 @@ func writeHTMLTable(out *[]byte, cells [][]string, al []align) {
 			*out = append(*out, '<')
 			*out = append(*out, tag...)
 			// 왼쪽은 기본값과 구분되지 않아(`---` 도 `:--` 도 왼쪽) 적지 않는다.
+			textAlign := ""
 			if c < len(al) {
 				switch al[c] {
 				case alignRight:
-					*out = append(*out, ` style="text-align:right"`...)
+					textAlign = "text-align:right"
 				case alignCenter:
-					*out = append(*out, ` style="text-align:center"`...)
+					textAlign = "text-align:center"
 				}
+			}
+			if email || textAlign != "" {
+				*out = append(*out, ` style="`...)
+				if email {
+					*out = append(*out, emailCellStyle...)
+				}
+				if email && textAlign != "" {
+					*out = append(*out, ';')
+				}
+				*out = append(*out, textAlign...)
+				*out = append(*out, '"')
 			}
 			*out = append(*out, '>')
 			*out = append(*out, cell...)

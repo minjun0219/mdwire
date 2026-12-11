@@ -58,12 +58,20 @@ const (
 	// touches (*마통*이), since mrkdwn reads a marker only at a word boundary.
 	// Not measured in Slack yet. Placed last so existing values do not shift.
 	SlackMrkdwn
+	// EmailHTML is an HTML body for email. The same output as HTML — same
+	// escaping, schemes and HTMLOptions — except that tables and code blocks
+	// carry inline styles, since mail clients drop <style>. Only what keeps
+	// the structure readable: cell borders and padding, and
+	// white-space:pre-wrap so long code lines wrap on a phone. Colors and
+	// fonts are left to the sender. No limit — an email is one message.
+	// Placed last so existing values do not shift.
+	EmailHTML
 )
 
 // Channels returns every output channel. The corpus and the harness iterate
 // over this list.
 func Channels() []Channel {
-	return []Channel{TelegramHTML, SlackMarkdown, SlackMrkdwn, GithubMarkdown, NotionMarkdown, ObsidianMarkdown, Plain, HTML}
+	return []Channel{TelegramHTML, SlackMarkdown, SlackMrkdwn, GithubMarkdown, NotionMarkdown, ObsidianMarkdown, Plain, HTML, EmailHTML}
 }
 
 // Name returns the name used for corpus directories and CLI arguments. It is
@@ -84,6 +92,8 @@ func (c Channel) Name() string {
 		return "obsidian-markdown"
 	case HTML:
 		return "html"
+	case EmailHTML:
+		return "email-html"
 	default:
 		return "plain"
 	}
@@ -118,8 +128,9 @@ func (c Channel) Limit() int {
 	case ObsidianMarkdown:
 		// 노트는 메시지가 아니라 파일이다 — 한도가 없어 나누지 않는다. 호출자가 한도를 주면 따른다.
 		return math.MaxInt
-	case HTML:
-		// 브라우저에는 메시지 한도가 없다. 나누지 않는다.
+	case HTML, EmailHTML:
+		// Browsers have no message limit, and email is one message too, so neither is split.
+		// 브라우저에는 메시지 한도가 없고, 메일도 한 통이라 둘 다 나누지 않는다.
 		return math.MaxInt
 	}
 	return 12_000

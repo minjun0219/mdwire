@@ -79,7 +79,7 @@ s.FinishTo(&out)
 ## `Channel`
 
 ```go
-const ( TelegramHTML Channel = iota; SlackMarkdown; Plain; GithubMarkdown; HTML; NotionMarkdown; ObsidianMarkdown; SlackMrkdwn )
+const ( TelegramHTML Channel = iota; SlackMarkdown; Plain; GithubMarkdown; HTML; NotionMarkdown; ObsidianMarkdown; SlackMrkdwn; EmailHTML )
 ```
 
 상수의 숫자 값은 `Channels()` 의 순서와 다릅니다. 채널을 저장하거나 주고받을 때는 이름을 쓰세요.
@@ -88,7 +88,7 @@ const ( TelegramHTML Channel = iota; SlackMarkdown; Plain; GithubMarkdown; HTML;
 |---|---|
 | `Channels() []Channel` | 모든 채널을 반환합니다. |
 | `(Channel) Name() string` · `ParseChannel(string) (Channel, bool)` | 문자열 이름과 채널을 서로 바꿉니다. |
-| `(Channel) Limit() int` | 조각 길이 제한을 반환합니다. `HTML` 과 `ObsidianMarkdown` 은 `math.MaxInt` 입니다. |
+| `(Channel) Limit() int` | 조각 길이 제한을 반환합니다. `HTML`·`EmailHTML`·`ObsidianMarkdown` 은 `math.MaxInt` 입니다. |
 
 ## `Repairs`
 

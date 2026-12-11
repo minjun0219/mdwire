@@ -31,6 +31,7 @@ not run it through another Markdown converter first.
 | `obsidian-markdown` | Obsidian note (a Markdown file in a vault); same text as `github-markdown` with wikilinks (`[[note]]`) left as written, not split unless you pass a limit | none |
 | `plain` | Anywhere without formatting; fallback | 12,000 |
 | `html` | Browser `innerHTML` (escaped; only http/https/mailto links) | none |
+| `email-html` | Email HTML body: the `html` output plus inline table borders and wrapped code lines (mail clients drop `<style>`) | none |
 
 Each returned part is one message. Send them in order.
 

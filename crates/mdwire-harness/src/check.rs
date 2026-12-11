@@ -116,6 +116,9 @@ pub fn check(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
     }
 
     over_limit(output, channel, &mut findings);
+    // Email output is the browser output plus inline styles, so it is held to the browser's rules.
+    // 메일 출력은 브라우저 출력에 인라인 스타일을 더한 것이라 브라우저의 규칙으로 잰다.
+    let channel = if channel == Channel::EmailHtml { Channel::Html } else { channel };
     // **`mrkdwn` 은 텔레그램 HTML 로 바꿔 놓고 텔레그램으로 잰다**(`mrkdwn` 모듈). 구조가 같고 강조·링크를
     // 적는 문법만 다르다. 강조는 줄마다 닫으니 원문 범위도 줄마다 잰다.
     let per_line = matches!(channel, Channel::NotionMarkdown | Channel::SlackMrkdwn);
@@ -1191,7 +1194,9 @@ fn tables(input: &str, output: &str, channel: Channel, out: &mut Vec<Finding>) {
     ) {
         let want = gfm_table_count(input);
         let got = if channel == Channel::Html {
-            output.matches("<table>").count()
+            // Email tables carry a style attribute, so an opening tag with attributes counts too.
+            // 메일의 표는 style 속성을 달고 나오니 속성이 붙은 여는 태그도 센다.
+            output.matches("<table>").count() + output.matches("<table ").count()
         } else if channel == Channel::NotionMarkdown {
             notion_table_count(output)
         } else {

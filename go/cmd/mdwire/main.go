@@ -115,7 +115,7 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 			}
 			opts.HTML.Schemes = schemes
 		case "-h", "--help":
-			fmt.Fprint(out, "usage: mdwire --channel telegram-html|slack-markdown|slack-mrkdwn|github-markdown|notion-markdown|obsidian-markdown|plain|html [--limit N] [--html-line-breaks br|space] [--html-images link|load] [--html-schemes http,https,mailto] [--stream] [--report] [--batch jsonl] < input.md\n")
+			fmt.Fprint(out, "usage: mdwire --channel telegram-html|slack-markdown|slack-mrkdwn|github-markdown|notion-markdown|obsidian-markdown|plain|html|email-html [--limit N] [--html-line-breaks br|space] [--html-images link|load] [--html-schemes http,https,mailto] [--stream] [--report] [--batch jsonl] < input.md\n")
 			return nil
 		default:
 			return fmt.Errorf("unknown argument: %s", args[i])
@@ -123,7 +123,7 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 	}
 	ch, ok := mdwire.ParseChannel(channel)
 	if !ok {
-		return fmt.Errorf("unknown channel: %q (telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html)", channel)
+		return fmt.Errorf("unknown channel: %q (telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html · email-html)", channel)
 	}
 	// 쓰기·비우기 실패를 삼키지 않는다 — 닫힌 파이프나 가득 찬 장치에 잘린 출력을 내고 0 으로
 	// 끝나면 호출자가 배달 실패를 알 수 없다.

@@ -75,6 +75,12 @@ pub enum Channel {
     /// `mailto` links become `<a>`. Appending [`Streamer::close_open`] to the streaming
     /// accumulated output gives a shape that can be inserted as is.
     Html,
+    /// An HTML body for email. The same output as [`Channel::Html`] — same escaping, schemes and
+    /// [`HtmlOptions`] — except that tables and code blocks carry inline styles, since mail clients
+    /// drop `<style>`. Only what keeps the structure readable: cell borders and padding, and
+    /// `white-space:pre-wrap` so long code lines wrap on a phone. Colors and fonts are left to the
+    /// sender. No limit — an email is one message.
+    EmailHtml,
 }
 
 impl Channel {
@@ -90,11 +96,12 @@ impl Channel {
             Channel::ObsidianMarkdown => "obsidian-markdown",
             Channel::Plain => "plain",
             Channel::Html => "html",
+            Channel::EmailHtml => "email-html",
         }
     }
 
     /// Every supported channel. The corpus and the harness iterate over this list.
-    pub fn all() -> [Channel; 8] {
+    pub fn all() -> [Channel; 9] {
         [
             Channel::TelegramHtml,
             Channel::SlackMarkdown,
@@ -104,6 +111,7 @@ impl Channel {
             Channel::ObsidianMarkdown,
             Channel::Plain,
             Channel::Html,
+            Channel::EmailHtml,
         ]
     }
 
@@ -127,8 +135,9 @@ impl Channel {
             // 노트는 메시지가 아니라 파일이다 — 한도가 없어 나누지 않는다. 브라우저와 달리 마크다운이라
             // 분할기가 마크업을 닫고 다시 열 수 있으니, 호출자가 한도를 주면 따른다.
             Channel::ObsidianMarkdown => usize::MAX,
-            // 브라우저에는 메시지 한도가 없다. 나누지 않는다.
-            Channel::Html => usize::MAX,
+            // Browsers have no message limit, and email is one message too, so neither is split.
+            // 브라우저에는 메시지 한도가 없고, 메일도 한 통이라 둘 다 나누지 않는다.
+            Channel::Html | Channel::EmailHtml => usize::MAX,
         }
     }
 }
@@ -157,12 +166,13 @@ pub struct Options {
     /// 12,000 got a 400), and a sender that prepends a title must use that much less.
     /// Streaming ([`Streamer`]) does not split, so it ignores this value — except for Notion
     /// tables. A table over the limit comes out as several tables that repeat the header row; that
-    /// is the table's shape, so streaming emits it the same way. The browser channel
-    /// ([`Channel::Html`]) does not split either — the splitter does not close and reopen block
-    /// tags, so it would cut through the middle of a tag. Values below [`MIN_LIMIT`] are raised
-    /// to it.
+    /// is the table's shape, so streaming emits it the same way. The HTML channels
+    /// ([`Channel::Html`], [`Channel::EmailHtml`]) do not split either — the splitter does not
+    /// close and reopen block tags, so it would cut through the middle of a tag. Values below
+    /// [`MIN_LIMIT`] are raised to it.
     pub limit: Option<usize>,
-    /// The browser channel's ([`Channel::Html`]) policy. Other channels ignore it.
+    /// The HTML channels' ([`Channel::Html`], [`Channel::EmailHtml`]) policy. Other channels
+    /// ignore it.
     pub html: HtmlOptions,
 }
 

@@ -79,7 +79,7 @@ The contract is on [Concepts](/mdwire/docs/#the-streaming-contract).
 ## `Channel`
 
 ```go
-const ( TelegramHTML Channel = iota; SlackMarkdown; Plain; GithubMarkdown; HTML; NotionMarkdown; ObsidianMarkdown; SlackMrkdwn )
+const ( TelegramHTML Channel = iota; SlackMarkdown; Plain; GithubMarkdown; HTML; NotionMarkdown; ObsidianMarkdown; SlackMrkdwn; EmailHTML )
 ```
 
 The constants' numeric values do not follow the order of `Channels()`; use the names to
@@ -89,7 +89,7 @@ store or send a channel.
 |---|---|
 | `Channels() []Channel` | Every channel. |
 | `(Channel) Name() string` · `ParseChannel(string) (Channel, bool)` | The string names. |
-| `(Channel) Limit() int` | The part limit; `math.MaxInt` for `HTML` and `ObsidianMarkdown`. |
+| `(Channel) Limit() int` | The part limit; `math.MaxInt` for `HTML`, `EmailHTML` and `ObsidianMarkdown`. |
 
 ## `Repairs`
 

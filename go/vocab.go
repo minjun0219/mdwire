@@ -57,10 +57,29 @@ type vocab struct {
 	br         bool
 	loadImages bool
 	schemes    []string
+	// email emits EmailHTML: channel is HTML and this adds the inline styles.
+	// email 은 메일 채널이다. channel 은 HTML 로 두고, 이 값이 인라인 스타일을 더한다.
+	email bool
 }
+
+// Inline styles for email — the same values as the Rust side. Mail clients drop <style>, and a table
+// with no borders reads as words run together, so only what keeps the structure readable goes in.
+// 메일용 인라인 스타일 — 러스트 쪽과 같은 값이다. 메일 클라이언트는 <style> 을 버리고, 테두리 없는
+// 표는 칸이 붙은 글자로 읽힌다. 그래서 구조가 읽히는 데 필요한 것만 넣는다.
+const (
+	emailTableStyle = "border-collapse:collapse"
+	emailCellStyle  = "border:1px solid #d0d7de;padding:4px 8px"
+	emailPreStyle   = "white-space:pre-wrap"
+)
 
 // newVocab 은 옵션으로 만든다. 한도가 0 이면 채널 기본값, 음수는 1 로 올린다.
 func newVocab(ch Channel, o Options) vocab {
+	// Email is the browser output plus styles, so every rule written for HTML applies as is.
+	// 메일은 브라우저 출력에 스타일을 더한 것이라, HTML 로 적힌 규칙이 그대로 걸린다.
+	email := ch == EmailHTML
+	if email {
+		ch = HTML
+	}
 	limit := o.Limit
 	switch {
 	// 브라우저 채널은 나누지 않는다 — 분할기가 <p>·<ul> 을 여닫지 않는다.
@@ -75,6 +94,7 @@ func newVocab(ch Channel, o Options) vocab {
 		br:         o.HTML.LineBreaks == LineBreaksBR,
 		loadImages: o.HTML.Images == ImagesLoad,
 		schemes:    o.HTML.Schemes,
+		email:      email,
 	}
 }
 
@@ -622,7 +642,11 @@ func (v vocab) maxHeading() int {
 func (v vocab) verbatimOpen(info string, out *[]byte) {
 	switch v.channel {
 	case TelegramHTML, HTML:
-		*out = append(*out, "<pre>"...)
+		if v.email {
+			*out = append(*out, `<pre style="`+emailPreStyle+`">`...)
+		} else {
+			*out = append(*out, "<pre>"...)
+		}
 		if lang := fenceLang(info); lang != "" {
 			*out = append(*out, `<code class="language-`...)
 			// 속성값이다 — `"` 까지 escape 한다. 안 하면 info 가 속성을 하나 더 끼워 넣는다.
