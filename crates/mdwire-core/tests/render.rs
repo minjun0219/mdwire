@@ -1793,3 +1793,71 @@ fn revised_tells_whether_the_last_preview_was_final() {
     s.finish_into(&mut acc);
     assert_eq!(s.preview(), "", "미리보기 없이 끝났어도 마찬가지");
 }
+
+/// Removes every ` style="…"` attribute — what is left of email output must be the browser output.
+/// ` style="…"` 속성을 모두 걷는다 — 메일 출력에서 걷고 남은 것은 브라우저 출력과 같아야 한다.
+fn without_styles(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(at) = rest.find(" style=\"") {
+        out.push_str(&rest[..at]);
+        let value = &rest[at + " style=\"".len()..];
+        rest = &value[value.find('"').expect("닫는 따옴표") + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// **The email channel only adds inline styles to the browser output.** Mail clients drop `<style>`,
+/// so a table with no borders read as words run together (a downstream app pasting answers into mail
+/// replies). With the styles removed it must equal `html`, and an aligned cell must still carry one
+/// `style` — with two, the browser drops the second.
+/// **메일 채널은 브라우저 출력에 인라인 스타일만 더한다.** 메일 클라이언트는 `<style>` 을 버려서
+/// 테두리 없는 표가 칸이 붙은 글자로 읽혔다(메일 답장에 붙여 본 하류 앱). 스타일을 걷으면 `html`
+/// 과 같아야 하고, 정렬 칸에도 `style` 은 하나뿐이어야 한다 — 둘이면 브라우저가 뒤의 것을 버린다.
+#[test]
+fn email_html_is_html_plus_inline_styles() {
+    let input = "## 제목\n\n문단 **굵게** [링크](https://a.test) ![그림](https://a.test/p.png)\n\n- 하나\n- 둘\n\n> 인용\n\n```ts\nconst x = 1;\n```\n\n| a | b | c |\n|:--|--:|:-:|\n| 1 | 2 | 3 |\n";
+    let email = one(input, Channel::EmailHtml);
+    assert_eq!(without_styles(&email), without_styles(&one(input, Channel::Html)));
+
+    const CELL: &str = "border:1px solid #d0d7de;padding:4px 8px";
+    assert!(email.contains("<table style=\"border-collapse:collapse\">"), "{email}");
+    assert!(email.contains(&format!("<th style=\"{CELL}\">a</th>")), "{email}");
+    assert!(email.contains(&format!("<td style=\"{CELL};text-align:right\">2</td>")), "{email}");
+    assert!(email.contains(&format!("<td style=\"{CELL};text-align:center\">3</td>")), "{email}");
+    assert!(email.contains("<pre style=\"white-space:pre-wrap\"><code class=\"language-ts\">"), "{email}");
+    for tag in email.split('<').filter(|t| !t.starts_with('/')) {
+        assert!(tag.matches("style=").count() <= 1, "style 이 둘인 태그: <{tag}");
+    }
+    // Email is one message, so a limit does not split it. The browser policy options still apply.
+    // 메일도 한 통이라 한도를 주어도 나누지 않는다. 브라우저 정책 옵션은 그대로 따른다.
+    let long = "가나다 ".repeat(5000);
+    assert_eq!(mdwire::render_with(&long, Channel::EmailHtml, mdwire::Options { limit: Some(300), ..Default::default() }).parts.len(), 1);
+    let load = mdwire::Options {
+        html: mdwire::HtmlOptions { images: mdwire::Images::Load, ..Default::default() },
+        ..Default::default()
+    };
+    assert_eq!(
+        mdwire::render_with("![그림](https://a.test/p.png)", Channel::EmailHtml, load).parts,
+        vec!["<p><img src=\"https://a.test/p.png\" alt=\"그림\"></p>"]
+    );
+}
+
+/// The email channel streams like `html` too: the accumulated output plus `close_open` is always
+/// balanced, and the whole stream equals converting at once.
+/// 메일 채널도 `html` 처럼 스트리밍 누적본에 `close_open` 을 붙이면 균형이 맞고, 다 흘리면 한 번에 변환한 것과 같다.
+#[test]
+fn email_html_streams_like_html() {
+    let input = "문단 **굵게**\n\n```rs\nfn x() {}\n```\n\n| a | b |\n|---|--:|\n| 1 | 2 |\n";
+    let mut s = Streamer::new(Channel::EmailHtml);
+    let mut acc = String::new();
+    for ch in input.chars() {
+        s.push_into(ch.encode_utf8(&mut [0; 4]), &mut acc);
+        let mut snap = acc.clone();
+        s.close_open(&mut snap);
+        assert!(balanced_html(&snap), "균형이 깨진 스냅숏: {snap}");
+    }
+    s.finish_into(&mut acc);
+    assert_eq!(acc, render(input, Channel::EmailHtml).join(""));
+}

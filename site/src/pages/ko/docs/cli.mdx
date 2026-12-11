@@ -3,6 +3,7 @@ layout: ../../../layouts/Doc.astro
 title: CLI
 description: mdwire 명령의 플래그, 출력 형식, 정규화 보고, 배치 모드를 설명합니다.
 ---
+import Next from "../../../components/Next.astro";
 
 
 # CLI — `mdwire`
@@ -30,11 +31,11 @@ cat agent-output.md | mdwire --channel slack-markdown --report
 
 | 플래그 | |
 |---|---|
-| `--channel <이름>` | 필수입니다. `telegram-html` · `slack-markdown` · `slack-mrkdwn` · `github-markdown` · `notion-markdown` · `obsidian-markdown` · `plain` · `html` 중 하나를 줍니다. |
+| `--channel <이름>` | 필수입니다. `telegram-html` · `slack-markdown` · `slack-mrkdwn` · `github-markdown` · `notion-markdown` · `obsidian-markdown` · `plain` · `html` · `email-html` <Next /> 중 하나를 줍니다. |
 | `--limit <글자 수>` | 조각 길이 제한입니다. 기본값은 채널의 길이 제한입니다. |
-| `--html-line-breaks <br\|space>` | `html` 채널 전용입니다. 기본값은 `br` 입니다. |
-| `--html-images <link\|load>` | `html` 채널 전용입니다. 기본값은 `link` 입니다. |
-| `--html-schemes <목록>` | `html` 채널 전용입니다. 쉼표로 구분합니다. 기본값은 `http,https,mailto` 입니다. |
+| `--html-line-breaks <br\|space>` | `html`·`email-html` 채널 전용입니다. 기본값은 `br` 입니다. |
+| `--html-images <link\|load>` | `html`·`email-html` 채널 전용입니다. 기본값은 `link` 입니다. |
+| `--html-schemes <목록>` | `html`·`email-html` 채널 전용입니다. 쉼표로 구분합니다. 기본값은 `http,https,mailto` 입니다. |
 | `--stream` | stdin 을 읽는 대로 출력합니다. 길이 제한으로 나누지 않습니다. |
 | `--report` | 정규화 보고를 stderr 에 JSON 한 줄로 출력합니다. |
 | `--batch jsonl` | 여러 문서를 JSON lines 로 받아 문서마다 보고를 한 줄씩 출력합니다. |

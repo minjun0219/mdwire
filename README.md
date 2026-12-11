@@ -41,7 +41,9 @@ LLM markdown  →  normalize  →  render for channel  →  split safely  →  s
    For the browser, `html` renders
    blocks as tags too and is safe to set as `innerHTML`: text is escaped, inline tags from the
    source keep no attributes, and only `http(s)`/`mailto` links become `<a>` — line breaks,
-   images and allowed schemes are options. While streaming,
+   images and allowed schemes are options. `email-html` is the same output for an email body, plus
+   the inline styles mail clients keep — table borders and cell padding, and wrapped code lines.
+   While streaming,
    the accumulated output plus `preview()` (or `closeOpen()`) is always balanced HTML.
 3. **Split.** Respect the channel's limit — and never cut through markup. This also
    covers streaming: a chunk boundary must not land inside `**bold**`.

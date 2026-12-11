@@ -28,7 +28,7 @@ Usage:
   mdwire --channel <channel> --batch jsonl
 
 Channels:
-  telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html
+  telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html · email-html
 
 Options:
   --channel <name>      required

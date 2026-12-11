@@ -241,3 +241,54 @@ func TestAllowedSchemeDoesNotAllocate(t *testing.T) {
 		t.Fatalf("스킴 판정이 할당한다: 회당 %.1f 회", allocs)
 	}
 }
+
+// withoutStyles removes every ` style="…"` attribute — what is left of email output must be the
+// browser output.
+// withoutStyles 는 ` style="…"` 속성을 모두 걷는다 — 메일 출력에서 걷고 남은 것은 브라우저 출력과 같아야 한다.
+func withoutStyles(s string) string {
+	var b strings.Builder
+	for {
+		at := strings.Index(s, ` style="`)
+		if at < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:at])
+		v := s[at+len(` style="`):]
+		s = v[strings.IndexByte(v, '"')+1:]
+	}
+}
+
+// The email channel only adds inline styles to the browser output — the same assertions as the
+// Rust side's email_html_is_html_plus_inline_styles. An aligned cell still carries one style.
+// 메일 채널은 브라우저 출력에 인라인 스타일만 더한다 — 러스트 쪽 email_html_is_html_plus_inline_styles 와
+// 같은 단언이다. 정렬 칸에도 style 은 하나뿐이다.
+func TestEmailHTMLIsHTMLPlusInlineStyles(t *testing.T) {
+	input := "## 제목\n\n문단 **굵게** [링크](https://a.test) ![그림](https://a.test/p.png)\n\n- 하나\n- 둘\n\n> 인용\n\n```ts\nconst x = 1;\n```\n\n| a | b | c |\n|:--|--:|:-:|\n| 1 | 2 | 3 |\n"
+	email := strings.Join(Render(input, EmailHTML), "")
+	if got, want := withoutStyles(email), withoutStyles(strings.Join(Render(input, HTML), "")); got != want {
+		t.Fatalf("스타일을 걷은 메일 출력이 html 과 다르다\n  got  %q\n  want %q", got, want)
+	}
+	const cell = "border:1px solid #d0d7de;padding:4px 8px"
+	for _, want := range []string{
+		`<table style="border-collapse:collapse">`,
+		`<th style="` + cell + `">a</th>`,
+		`<td style="` + cell + `;text-align:right">2</td>`,
+		`<td style="` + cell + `;text-align:center">3</td>`,
+		`<pre style="white-space:pre-wrap"><code class="language-ts">`,
+	} {
+		if !strings.Contains(email, want) {
+			t.Fatalf("%q 가 없다: %s", want, email)
+		}
+	}
+	for _, tag := range strings.Split(email, "<") {
+		if strings.Count(tag, "style=") > 1 {
+			t.Fatalf("style 이 둘인 태그: <%s", tag)
+		}
+	}
+	// Email is one message, so a limit does not split it.
+	// 메일도 한 통이라 한도를 주어도 나누지 않는다.
+	if parts := RenderWith(strings.Repeat("가나다 ", 5000), EmailHTML, Options{Limit: 300}).Parts; len(parts) != 1 {
+		t.Fatalf("메일 출력이 %d 조각으로 나뉘었다", len(parts))
+	}
+}

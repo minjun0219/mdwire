@@ -30,6 +30,7 @@ A channel is where the output goes. Its name is the same string everywhere.
 | `obsidian-markdown` | An Obsidian note (a Markdown file in a vault). The same text as `github-markdown`, since a literal `~` was reported to break Obsidian notes too (not measured yet), except that wikilinks (`[[note]]`) are left as written. Not split unless you set a limit: a note is a file, not a message. | none |
 | `plain` | Plain text — every marker removed. The fallback. | 12,000 |
 | `html` | An HTML fragment for the browser, safe to set as `innerHTML`: text is escaped, inline tags from the source keep no attributes, and only allowed schemes become links. | none |
+| `email-html` | An HTML body for email: the `html` output plus the inline styles mail clients keep — table borders and cell padding, and wrapped code lines. Colors and fonts are left to you. <Next /> | none |
 
 The limit is a character count on the rendered output. The sender can set its own (see
 [options](#options)). For example, `plain` sent to Telegram has to fit 4,096.
@@ -38,12 +39,12 @@ The limit is a character count on the rendered output. The sender can set its ow
 
 | Option | Default | Meaning |
 |---|---|---|
-| limit | the channel's limit | Characters per part. Values below 256 are raised to 256 — every part needs room to close and reopen markup. Streaming never splits, and neither does `html`. |
+| limit | the channel's limit | Characters per part. Values below 256 are raised to 256 — every part needs room to close and reopen markup. Streaming never splits, and neither do `html` and `email-html`. |
 | html · line breaks | `br` | A line break inside a block: `<br>`, or `space` to let the browser fold it (for prose wrapped at 80 columns). |
 | html · images | `link` | `![alt](url)` as a link that loads nothing until clicked, or `load` for `<img>` (allowed schemes only). |
 | html · schemes | `http`, `https`, `mailto` | Schemes allowed in links and image URLs. Giving a list replaces the default; it does not add to it. |
 
-The three `html` options apply only to the `html` channel.
+The three `html` options apply only to the `html` and `email-html` channels.
 
 ## The repair report
 

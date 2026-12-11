@@ -55,6 +55,11 @@ assert.throws(() => render(long, "plain", { limit: 0 }), /limit/);
 // 메일처럼 한 통으로 보내는 곳은 `Infinity` 로 나누지 않는다. 상한을 넘으면 오류가 범위를 알려 준다.
 assert.equal(render(long.repeat(10), "plain", { limit: Infinity }).length, 1, "limit: Infinity 는 나누지 않는다");
 assert.throws(() => render(long, "plain", { limit: Number.MAX_SAFE_INTEGER }), /from 1 to 4294967295, or Infinity/);
+// Email gets the html output plus inline styles, since mail clients drop <style>.
+// 메일은 html 출력에 인라인 스타일을 더한다 — 메일 클라이언트는 <style> 을 버린다.
+assert.deepEqual(render("| a |\n|--:|\n| 1 |", "email-html"), [
+  '<table style="border-collapse:collapse">\n<thead><tr><th style="border:1px solid #d0d7de;padding:4px 8px;text-align:right">a</th></tr></thead>\n<tbody><tr><td style="border:1px solid #d0d7de;padding:4px 8px;text-align:right">1</td></tr></tbody>\n</table>',
+]);
 const ms = new Streamer("telegram-html", { limit: 4096 });
 assert.equal(ms.push("**굵") + ms.push("게**") + ms.finish(), "<b>굵게</b>");
 

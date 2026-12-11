@@ -49,7 +49,18 @@ pub(crate) struct Vocab {
     br: bool,
     load_images: bool,
     schemes: Option<std::rc::Rc<[String]>>,
+    /// Emits [`Channel::EmailHtml`]: `channel` is [`Channel::Html`] and this adds the inline styles.
+    /// 메일 채널이다. `channel` 은 [`Channel::Html`] 로 두고, 이 값이 인라인 스타일을 더한다.
+    email: bool,
 }
+
+/// Inline styles for email. Mail clients drop `<style>`, and a table with no borders reads as
+/// words run together, so only what keeps the structure readable goes in — no colors or fonts.
+/// 메일용 인라인 스타일. 메일 클라이언트는 `<style>` 을 버리고, 테두리 없는 표는 칸이 붙은 글자로
+/// 읽힌다. 그래서 구조가 읽히는 데 필요한 것만 넣는다 — 색·글꼴은 넣지 않는다.
+pub(crate) const EMAIL_TABLE_STYLE: &str = "border-collapse:collapse";
+pub(crate) const EMAIL_CELL_STYLE: &str = "border:1px solid #d0d7de;padding:4px 8px";
+const EMAIL_PRE_STYLE: &str = "white-space:pre-wrap";
 
 impl Vocab {
     pub fn new(channel: Channel) -> Self {
@@ -58,6 +69,10 @@ impl Vocab {
 
     /// 옵션으로 만든다. 한도가 `None` 이면 채널 기본값, [`crate::MIN_LIMIT`] 아래는 올린다.
     pub fn from_options(channel: Channel, o: &crate::Options) -> Self {
+        // Email is the browser output plus styles, so every rule written for `Html` applies as is.
+        // 메일은 브라우저 출력에 스타일을 더한 것이라, `Html` 로 적힌 규칙이 그대로 걸린다.
+        let email = channel == Channel::EmailHtml;
+        let channel = if email { Channel::Html } else { channel };
         let limit = match o.limit {
             // 브라우저 채널은 나누지 않는다 — 분할기가 `<p>`·`<ul>` 을 여닫지 않는다.
             Some(n) if channel != Channel::Html => n.max(crate::MIN_LIMIT),
@@ -69,7 +84,14 @@ impl Vocab {
             br: o.html.line_breaks == crate::LineBreaks::Br,
             load_images: o.html.images == crate::Images::Load,
             schemes: o.html.schemes.as_ref().map(|s| s.iter().map(|x| x.to_ascii_lowercase()).collect()),
+            email,
         }
+    }
+
+    /// Whether to add the email inline styles ([`Channel::EmailHtml`]).
+    /// 메일용 인라인 스타일을 더하는가.
+    pub fn email(&self) -> bool {
+        self.email
     }
 
     /// 브라우저에서 눌러도(불러와도) 되는 주소인가 — 허용 스킴만. 대소문자·앞 공백으로 숨긴
@@ -486,16 +508,20 @@ impl Vocab {
     /// 마크다운 채널은 `![alt](url)` 그대로 둔다(GitHub 은 그린다).
     pub fn image(&self, alt: &str, url: &str, out: &mut String) {
         match self.channel {
-            Channel::Html if self.loads_image(url) => {
+            // `Vocab` holds `EmailHtml` as `Html`; it is listed only so the match stays exhaustive.
+            // `Vocab` 은 `EmailHtml` 을 `Html` 로 들고 있다 — 매치가 빠짐없게 적어 둘 뿐이다.
+            Channel::Html | Channel::EmailHtml if self.loads_image(url) => {
                 out.push_str("<img src=\"");
                 push_attr(url, out);
                 out.push_str("\" alt=\"");
                 push_attr(alt, out);
                 out.push_str("\">");
             }
-            Channel::Html | Channel::TelegramHtml | Channel::SlackMrkdwn | Channel::Plain => {
-                self.link(alt, url, out)
-            }
+            Channel::Html
+            | Channel::EmailHtml
+            | Channel::TelegramHtml
+            | Channel::SlackMrkdwn
+            | Channel::Plain => self.link(alt, url, out),
             Channel::SlackMarkdown
             | Channel::GithubMarkdown
             | Channel::NotionMarkdown
@@ -576,7 +602,7 @@ impl Vocab {
             // 그러니 더 깊이 적을 값이 없다 — 셋에서 끊는다.
             Channel::SlackMarkdown => 3,
             // GitHub 은 여섯 단계를 크기를 달리해 그린다. 옵시디언도 GitHub 을 따른다.
-            Channel::GithubMarkdown | Channel::ObsidianMarkdown | Channel::Html => 6,
+            Channel::GithubMarkdown | Channel::ObsidianMarkdown | Channel::Html | Channel::EmailHtml => 6,
             // 노션 헤딩은 네 단계다 — 다섯·여섯은 노션이 넷으로 바꾼다(명세, 실측도 같다).
             Channel::NotionMarkdown => 4,
             Channel::TelegramHtml | Channel::SlackMrkdwn | Channel::Plain => 0,
@@ -587,7 +613,13 @@ impl Vocab {
     pub fn verbatim_open(&self, info: &str, out: &mut String) {
         match self.channel {
             Channel::TelegramHtml | Channel::Html => {
-                out.push_str("<pre>");
+                out.push_str("<pre");
+                if self.email {
+                    out.push_str(" style=\"");
+                    out.push_str(EMAIL_PRE_STYLE);
+                    out.push('"');
+                }
+                out.push('>');
                 let lang = fence_lang(info);
                 if !lang.is_empty() {
                     out.push_str("<code class=\"language-");

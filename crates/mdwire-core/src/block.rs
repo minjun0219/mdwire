@@ -1285,7 +1285,7 @@ impl Table {
         let from = out.len();
 
         if v.is_html() {
-            write_html_table(out, &cells, &self.align);
+            write_html_table(out, &cells, &self.align, v.email());
             return Vec::new();
         }
         if v.xml_tables() {
@@ -1334,9 +1334,18 @@ impl Table {
     }
 }
 
-/// 표를 `<table>` 로 낸다(HTML). 칸은 이미 이스케이프·렌더된 것을 받는다.
-fn write_html_table(out: &mut String, cells: &[Vec<String>], align: &[Align]) {
-    out.push_str("<table>");
+/// Writes a table as `<table>` (HTML). Cells arrive already escaped and rendered. For email, the
+/// table and every cell carry inline styles, and alignment joins the cell's one `style`.
+/// 표를 `<table>` 로 낸다(HTML). 칸은 이미 이스케이프·렌더된 것을 받는다. 메일이면 표와 칸마다
+/// 인라인 스타일을 달고, 정렬은 칸의 `style` 하나에 이어 적는다.
+fn write_html_table(out: &mut String, cells: &[Vec<String>], align: &[Align], email: bool) {
+    if email {
+        out.push_str("<table style=\"");
+        out.push_str(crate::vocab::EMAIL_TABLE_STYLE);
+        out.push_str("\">");
+    } else {
+        out.push_str("<table>");
+    }
     for (r, row) in cells.iter().enumerate() {
         let tag = if r == 0 { "th" } else { "td" };
         if r == 0 {
@@ -1349,10 +1358,23 @@ fn write_html_table(out: &mut String, cells: &[Vec<String>], align: &[Align]) {
             out.push('<');
             out.push_str(tag);
             // 왼쪽은 기본값과 구분되지 않아(`---` 도 `:--` 도 Left) 적지 않는다.
-            match align.get(c) {
-                Some(Align::Right) => out.push_str(" style=\"text-align:right\""),
-                Some(Align::Center) => out.push_str(" style=\"text-align:center\""),
-                _ => {}
+            let text_align = match align.get(c) {
+                Some(Align::Right) => Some("text-align:right"),
+                Some(Align::Center) => Some("text-align:center"),
+                _ => None,
+            };
+            if email || text_align.is_some() {
+                out.push_str(" style=\"");
+                if email {
+                    out.push_str(crate::vocab::EMAIL_CELL_STYLE);
+                }
+                if let Some(a) = text_align {
+                    if email {
+                        out.push(';');
+                    }
+                    out.push_str(a);
+                }
+                out.push('"');
             }
             out.push('>');
             out.push_str(cell);

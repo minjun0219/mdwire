@@ -37,7 +37,7 @@ const OPTIONS_TS: &str = r#"
 export interface RenderOptions {
   /** Part size limit (in characters): an integer from 1 to 4294967295, or `Infinity` to never split (for a one-message destination such as an email body). Defaults to the channel's limit; for example, 4096 when sending plain to Telegram. Streaming does not split. */
   limit?: number;
-  /** Policy for the browser channel ("html"). The defaults are the most conservative. */
+  /** Policy for the HTML channels ("html", "email-html"). The defaults are the most conservative. */
   html?: {
     /** Line breaks inside a block. "br" (default) emits `<br>`; "space" lets the browser collapse them into spaces. */
     lineBreaks?: "br" | "space";
