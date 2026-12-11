@@ -425,6 +425,20 @@ fn a_single_oversized_block_is_cut_with_tags_closed_and_reopened() {
     }
 }
 
+#[test]
+fn a_huge_block_full_of_spans_splits_in_linear_time() {
+    // 분할기는 단어마다 열린 스팬을 잰다. 그때마다 블록의 스팬을 처음부터 훑으면 단어 수 × 스팬
+    // 수라서, 스팬 10만 개짜리 이 블록 하나에 몇 분이 걸렸다.
+    let input = format!("> {}", "**굵게** `코드` 값 ".repeat(50_000));
+    for channel in [Channel::SlackMarkdown, Channel::SlackMrkdwn, Channel::GithubMarkdown] {
+        let parts = render(&input, channel);
+        assert!(parts.len() > 1, "{channel:?}: 한도를 넘겼는데 안 나뉘었다");
+        for part in &parts {
+            assert!(part.chars().count() <= channel.limit(), "{channel:?}: 조각이 한도를 넘는다");
+        }
+    }
+}
+
 // ── 스트리밍 ────────────────────────────────────────────────────────────
 
 #[test]
