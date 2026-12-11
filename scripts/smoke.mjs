@@ -68,7 +68,7 @@ rs.push("**열고 안 닫힘");
 rs.finish();
 assert.equal(rs.repairs().closedEmphasis, 1);
 
-assert.throws(() => render("x", "없는채널"), /모르는 채널/);
+assert.throws(() => render("x", "없는채널"), /unknown channel/);
 console.log("npm 스모크 통과");
 
 // ── 구조 출력(이벤트)과 React ────────────────────────────────────────────

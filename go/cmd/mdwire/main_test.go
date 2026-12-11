@@ -48,7 +48,7 @@ var batchInput = strings.Join([]string{
 func TestBatchKeepsGoingAndCountsFailures(t *testing.T) {
 	var out, errOut strings.Builder
 	err := runWith([]string{"--channel", "slack-markdown", "--batch", "jsonl"}, strings.NewReader(batchInput), &out, &errOut)
-	if err == nil || err.Error() != "11줄을 읽지 못했다" {
+	if err == nil || err.Error() != "could not read 11 line(s)" {
 		t.Fatalf("에러가 %v — 못 읽은 11줄을 세야 한다\n%s", err, out.String())
 	}
 	lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")

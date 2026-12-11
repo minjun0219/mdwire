@@ -325,7 +325,7 @@ impl Engine {
             WholeKind::Fence => {
                 let line = self.take_line();
                 let t = line.trim_start();
-                let (ch, len, info) = fence_marker(t).expect("분류가 펜스라고 했다");
+                let (ch, len, info) = fence_marker(t).expect("the line was classified as a fence");
                 self.close_block(sink);
                 self.start_line();
                 self.fence = FenceState { ch, len, info: info.to_string(), body: false };
@@ -490,7 +490,7 @@ impl Engine {
     fn open_item(&mut self, indent: usize, number: Option<usize>) {
         let ordered = number.is_some();
         while self.lists.last().is_some_and(|&(i, _)| i > indent) {
-            let (_, o) = self.lists.pop().expect("방금 봤다");
+            let (_, o) = self.lists.pop().expect("the loop condition saw an entry");
             self.out.push_str(if o { "</li></ol>" } else { "</li></ul>" });
         }
         match self.lists.last().copied() {
@@ -651,7 +651,7 @@ impl Engine {
     }
 
     fn flush_all<S: Sink>(&mut self, sink: &mut S) {
-        debug_assert!(!self.inline.is_open(), "열린 마크업이 있는 채로 전부 내보낼 수 없다");
+        debug_assert!(!self.inline.is_open(), "cannot flush everything while markup is still open");
         if !self.out.is_empty() {
             sink.text(&self.out);
             self.out.clear();
@@ -1146,7 +1146,7 @@ fn push_usize(out: &mut String, mut n: usize) {
             break;
         }
     }
-    out.push_str(std::str::from_utf8(&buf[i..]).expect("숫자는 ASCII 다"));
+    out.push_str(std::str::from_utf8(&buf[i..]).expect("digits are ASCII"));
 }
 
 /// ` ``` ` 또는 `~~~`. info 문자열까지 돌려준다.

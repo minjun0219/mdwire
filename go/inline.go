@@ -985,8 +985,8 @@ func (in *inline) angle(line []rune, i int, out *[]byte, v vocab) int {
 		// 태그뿐인 줄만 벗긴다 — 여는 태그 뒤가 줄 끝까지 공백이면 GFM 이 HTML 블록을 연다.
 		// 꼬리말 <sub>모델 · 토큰</sub> 처럼 뒤에 글이 오면 살린다. 태그뿐인지는 출력으로 본다 —
 		// 뒤에 주석이나 벗기는 태그만 있으면 출력에는 이 태그 하나만 남는다. 러스트 쪽과 같다.
-		tagOnlyLine := rendersEmpty(rest[closeAt+1:], v)
-		githubStart := !v.isHTML() && atLineStart && tagOnlyLine
+		// 줄 첫머리에서만 잰다 — rendersEmpty 는 줄 끝까지 훑어서 태그마다 재면 제곱 시간이 된다.
+		githubStart := !v.isHTML() && atLineStart && rendersEmpty(rest[closeAt+1:], v)
 		n := len(in.strippedTags)
 		switch {
 		case closing && !v.isHTML() && tag >= 0 && n > 0 && in.strippedTags[n-1] == uint8(tag):

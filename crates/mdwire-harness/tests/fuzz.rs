@@ -39,6 +39,9 @@ const PIECES: &[&str] = &[
     "[x](javascript:alert(1))", "[m](MAILTO:a@b.c)", "<span onclick=\"x\">", "</span>", "<SUB>", "```x\" y=\"z\n", "4***-****-003*",
     // 한국어 조사 앞 강조 — 닫는 쪽 · 여는 쪽이 막힌 모양, 겹친 강조, 수식, 낫표.
     "**설정(config)**을", "값**(합계)**를", "***중요(필수)***를", "x**(y)**z", "2**(n-1)", "「", "」", "**「캐시」**가",
+    // 조각마다 다시 여는 몫이 큰 마크업 — 주소가 긴 링크에 긴 글, 여러 겹의 원문 태그.
+    "[긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크](https://a.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)",
+    "<sub><sub><sub><sub><sub><sub><sub><sub>",
 ];
 
 fn doc(rng: &mut Rng) -> String {
@@ -186,6 +189,12 @@ fn smallest_caller_limit_splits_cleanly() {
             }
             if parts.iter().any(|p| p.chars().count() > mdwire::MIN_LIMIT) {
                 failures.push(format!("#{round} {}: 한도를 넘은 조각", channel.name()));
+            }
+            // 출력이 입력에 비례하는가. 이스케이프(`&` → `&amp;`)로 다섯 배까지는 는다. 조각마다 다시 여는
+            // 마크업이 커서 내용이 몇 글자씩만 들어가면 수십 배가 된다 — 43KB 가 241MB 가 된 고장이다.
+            let out: usize = parts.iter().map(|p| p.chars().count()).sum();
+            if out > input.chars().count() * 5 + mdwire::MIN_LIMIT {
+                failures.push(format!("#{round} {}: 입력 {}자가 출력 {out}자", channel.name(), input.chars().count()));
             }
             if channel == Channel::TelegramHtml {
                 let bad: Vec<_> = check(&input, &parts.join("\0"), channel)

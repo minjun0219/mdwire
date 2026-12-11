@@ -21,37 +21,37 @@ use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
-mdwire — 에이전트 마크다운을 채팅 채널로 안전하게 내보낸다
+mdwire — send agent Markdown to chat channels without it breaking
 
-사용법:
-  mdwire --channel <채널> [--stream] [--report]
-  mdwire --channel <채널> --batch jsonl
+Usage:
+  mdwire --channel <channel> [--stream] [--report]
+  mdwire --channel <channel> --batch jsonl
 
-채널:
+Channels:
   telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html
 
-옵션:
-  --channel <이름>      필수
-  --limit <글자 수>     조각 한도. 기본은 채널의 한도 — plain 을 텔레그램에 보내면 4096
-  --html-line-breaks <br|space>   html: 블록 안 줄바꿈. 기본 br
-  --html-images <link|load>       html: 이미지를 링크로만(기본) · <img> 로 불러오기
-  --html-schemes <목록>           html: 링크·이미지 주소로 받는 스킴, 쉼표로. 기본 http,https,mailto
-  --stream              stdin 을 읽는 대로 내보낸다. 한도 분할은 하지 않는다
-  --report              정규화가 고친 것을 stderr 에 JSON 한 줄로 낸다
-  --batch jsonl         문서 여럿을 JSON lines 로 받아 문서마다 고친 것을 stdout 에
-                        한 줄씩 낸다. 렌더 결과는 내지 않는다
-  -h, --help            이 도움말
-  -V, --version         버전
+Options:
+  --channel <name>      required
+  --limit <chars>       part length limit. Defaults to the channel's — pass 4096 to send plain to Telegram
+  --html-line-breaks <br|space>   html: line breaks inside a block. Default br
+  --html-images <link|load>       html: images as links only (default) · load them with <img>
+  --html-schemes <list>           html: schemes allowed in link and image URLs, comma-separated. Default http,https,mailto
+  --stream              emit as stdin is read. Does not split at the limit
+  --report              print what the normalizer fixed to stderr as one JSON line
+  --batch jsonl         read many documents as JSON lines and print what was fixed in each
+                        to stdout, one line per document. Rendered output is not printed
+  -h, --help            this help
+  -V, --version         version
 
-  값을 받는 옵션은 --이름=값 으로도 쓸 수 있다(--channel=slack-markdown).
+  Options that take a value also accept --name=value (--channel=slack-markdown).
 
-출력:
-  조각이 여럿이면 NUL(\\0) 로 구분한다. --stream 은 한 덩어리로 흘린다.
+Output:
+  Parts are separated by NUL (\\0). --stream emits one continuous stream.
 
 --batch jsonl:
-  입력 한 줄  {\"id\": \"a1\", \"text\": \"마크다운\"}   (id 는 문자열·숫자, 없어도 된다)
-  출력 한 줄  {\"line\":1,\"id\":\"a1\",\"closedEmphasis\":0,…}
-  못 읽은 줄  {\"line\":2,\"error\":\"…\"} — 나머지는 계속 읽고, 하나라도 있으면 실패로 끝난다
+  input line    {\"id\": \"a1\", \"text\": \"markdown\"}   (id is a string or number, optional)
+  output line   {\"line\":1,\"id\":\"a1\",\"closedEmphasis\":0,…}
+  bad line      {\"line\":2,\"error\":\"…\"} — the rest is still read; exits with failure if there is any
 ";
 
 fn main() -> ExitCode {
@@ -71,13 +71,15 @@ fn run() -> Result<(), String> {
     let mut batch = false;
     let mut options = Options::default();
 
-    // `--이름=값` 도 받는다 — 두 인자로 편다. 흔한 표기라 `모르는 인자` 로 막으면 쓰는 쪽이 헷갈린다.
+    // Accept `--name=value` too by splitting it into two args. It is common enough that rejecting it
+    // as an unknown argument would confuse callers.
+    // `--이름=값` 도 받는다 — 두 인자로 편다. 흔한 표기라 모르는 인자로 막으면 쓰는 쪽이 헷갈린다.
     let mut args = std::env::args().skip(1).flat_map(|a| match a.split_once('=') {
         Some((k, v)) if k.starts_with("--") => vec![k.to_string(), v.to_string()],
         _ => vec![a],
     });
     while let Some(arg) = args.next() {
-        let mut value = || args.next().ok_or_else(|| format!("{arg} 에 값이 없다"));
+        let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
             "-V" | "--version" => {
                 println!("mdwire {}", env!("CARGO_PKG_VERSION"));
@@ -92,7 +94,7 @@ fn run() -> Result<(), String> {
             "--batch" => {
                 let v = value()?;
                 if v != "jsonl" {
-                    return Err(format!("모르는 --batch 형식: {v} (jsonl 만 받는다)"));
+                    return Err(format!("unknown --batch format: {v} (only jsonl)"));
                 }
                 batch = true;
             }
@@ -100,14 +102,14 @@ fn run() -> Result<(), String> {
                 options.html.line_breaks = match value()?.as_str() {
                     "br" => LineBreaks::Br,
                     "space" => LineBreaks::Space,
-                    v => return Err(format!("--html-line-breaks 는 br 또는 space 여야 한다: {v}")),
+                    v => return Err(format!("--html-line-breaks must be br or space: {v}")),
                 };
             }
             "--html-images" => {
                 options.html.images = match value()?.as_str() {
                     "link" => Images::Link,
                     "load" => Images::Load,
-                    v => return Err(format!("--html-images 는 link 또는 load 여야 한다: {v}")),
+                    v => return Err(format!("--html-images must be link or load: {v}")),
                 };
             }
             "--html-schemes" => {
@@ -116,31 +118,31 @@ fn run() -> Result<(), String> {
             }
             "--limit" => {
                 let v = value()?;
-                let n: usize = v.parse().ok().filter(|&n| n > 0).ok_or_else(|| format!("--limit 은 1 이상의 정수여야 한다: {v}"))?;
+                let n: usize = v.parse().ok().filter(|&n| n > 0).ok_or_else(|| format!("--limit must be a positive integer: {v}"))?;
                 options.limit = Some(n);
             }
             "--channel" => {
                 let v = value()?;
                 channel = Some(
-                    Channel::parse(&v).ok_or_else(|| format!("모르는 채널: {v}\n\n{USAGE}"))?,
+                    Channel::parse(&v).ok_or_else(|| format!("unknown channel: {v}\n\n{USAGE}"))?,
                 );
             }
-            other => return Err(format!("모르는 인자: {other}\n\n{USAGE}")),
+            other => return Err(format!("unknown argument: {other}\n\n{USAGE}")),
         }
     }
 
-    let channel = channel.ok_or_else(|| format!("--channel 이 필요하다\n\n{USAGE}"))?;
+    let channel = channel.ok_or_else(|| format!("--channel is required\n\n{USAGE}"))?;
     let stdout = io::stdout();
     let mut out = stdout.lock();
 
     if batch {
         if stream {
-            return Err("--batch 와 --stream 은 같이 쓸 수 없다".to_string());
+            return Err("--batch and --stream cannot be used together".to_string());
         }
         let failed = batch_jsonl(channel, options, io::stdin().lock(), &mut out).map_err(|e| e.to_string())?;
         return match failed {
             0 => Ok(()),
-            n => Err(format!("{n}줄을 읽지 못했다")),
+            n => Err(format!("could not read {n} line(s)")),
         };
     }
 
@@ -226,18 +228,18 @@ fn batch_jsonl(channel: Channel, options: Options, input: impl BufRead, out: &mu
 /// 이스케이프가 달라진다. 에러 문구는 파서의 것이 아니라 이쪽 것이다 — Go 판과 같게.
 fn read_doc(line: &[u8]) -> Result<(Option<String>, String), &'static str> {
     if has_lone_surrogate(line) {
-        return Err("짝 없는 UTF-16 서로게이트가 있다");
+        return Err("unpaired UTF-16 surrogate");
     }
     let fields: HashMap<String, Box<RawValue>> =
-        serde_json::from_slice(line).map_err(|_| "JSON 객체가 아니다")?;
-    let text = fields.get("text").ok_or("text 가 없다")?;
-    let text: String = serde_json::from_str(text.get()).map_err(|_| "text 는 문자열이어야 한다")?;
+        serde_json::from_slice(line).map_err(|_| "not a JSON object")?;
+    let text = fields.get("text").ok_or("missing text")?;
+    let text: String = serde_json::from_str(text.get()).map_err(|_| "text must be a string")?;
     let id = match fields.get("id").map(|v| v.get()) {
         None => None,
         Some(raw) if raw.starts_with('"') || raw.starts_with(|c: char| c == '-' || c.is_ascii_digit()) => {
             Some(raw.to_string())
         }
-        Some(_) => return Err("id 는 문자열이나 숫자여야 한다"),
+        Some(_) => return Err("id must be a string or a number"),
     };
     Ok((id, text))
 }
@@ -271,7 +273,7 @@ fn stream_stdin(channel: Channel, options: Options, out: &mut impl Write) -> io:
         if valid == 0 {
             continue;
         }
-        let text = std::str::from_utf8(&carry[..valid]).expect("valid_up_to 까지는 UTF-8 이다");
+        let text = std::str::from_utf8(&carry[..valid]).expect("valid UTF-8 up to valid_up_to");
         rendered.clear();
         streamer.push_into(text, &mut rendered);
         out.write_all(rendered.as_bytes())?;
@@ -279,7 +281,7 @@ fn stream_stdin(channel: Channel, options: Options, out: &mut impl Write) -> io:
         carry.drain(..valid);
     }
     if !carry.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "입력이 글자 한가운데서 끝났다"));
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "input ends in the middle of a character"));
     }
 
     rendered.clear();
@@ -357,10 +359,10 @@ mod tests {
         let (out, failed) = batch("not json\n{\"id\":[1],\"text\":\"x\"}\n{\"text\":3}\n{\"id\":\"x\"}\n{\"text\":\"끝\"}\n");
         assert_eq!(failed, 4);
         let lines: Vec<&str> = out.lines().collect();
-        assert_eq!(lines[0], "{\"line\":1,\"error\":\"JSON 객체가 아니다\"}");
-        assert_eq!(lines[1], "{\"line\":2,\"error\":\"id 는 문자열이나 숫자여야 한다\"}");
-        assert_eq!(lines[2], "{\"line\":3,\"error\":\"text 는 문자열이어야 한다\"}");
-        assert_eq!(lines[3], "{\"line\":4,\"error\":\"text 가 없다\"}");
+        assert_eq!(lines[0], "{\"line\":1,\"error\":\"not a JSON object\"}");
+        assert_eq!(lines[1], "{\"line\":2,\"error\":\"id must be a string or a number\"}");
+        assert_eq!(lines[2], "{\"line\":3,\"error\":\"text must be a string\"}");
+        assert_eq!(lines[3], "{\"line\":4,\"error\":\"missing text\"}");
         assert!(lines[4].starts_with("{\"line\":5,\"closedEmphasis\":0"), "{}", lines[4]);
     }
 

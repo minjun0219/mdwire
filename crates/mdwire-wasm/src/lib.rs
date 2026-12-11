@@ -258,7 +258,7 @@ impl Streamer {
 // 부를 수 없어서, 섞어 두면 호스트 타깃에서 테스트할 수 없게 된다.
 
 fn channel_of(name: &str) -> Result<Channel, String> {
-    Channel::parse(name).ok_or_else(|| format!("모르는 채널: {name}"))
+    Channel::parse(name).ok_or_else(|| format!("unknown channel: {name}"))
 }
 
 fn parse_channel(name: &str) -> Result<Channel, JsError> {
@@ -275,12 +275,12 @@ fn parse_options(options: Option<RenderOptions>) -> Result<Options, JsError> {
         out.html.line_breaks = match html.line_breaks().as_deref() {
             None | Some("br") => mdwire::LineBreaks::Br,
             Some("space") => mdwire::LineBreaks::Space,
-            Some(v) => return Err(JsError::new(&format!("html.lineBreaks 는 br 또는 space 여야 한다: {v}"))),
+            Some(v) => return Err(JsError::new(&format!("html.lineBreaks must be br or space: {v}"))),
         };
         out.html.images = match html.images().as_deref() {
             None | Some("link") => mdwire::Images::Link,
             Some("load") => mdwire::Images::Load,
-            Some(v) => return Err(JsError::new(&format!("html.images 는 link 또는 load 여야 한다: {v}"))),
+            Some(v) => return Err(JsError::new(&format!("html.images must be link or load: {v}"))),
         };
         out.html.schemes = html.schemes();
     }
@@ -293,7 +293,7 @@ fn limit_of(n: f64) -> Result<usize, String> {
     if n.is_finite() && n >= 1.0 && n.fract() == 0.0 && n <= u32::MAX as f64 {
         Ok(n as usize)
     } else {
-        Err(format!("limit 은 1 이상의 정수여야 한다: {n}"))
+        Err(format!("limit must be a positive integer: {n}"))
     }
 }
 

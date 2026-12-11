@@ -357,6 +357,23 @@ impl Vocab {
         }
     }
 
+    /// 링크가 조각 경계를 넘을 때마다 다시 여는 몫이 감당할 만한가 — 주소가 한도의 1/4 이하이거나, 링크
+    /// 전체가 한 통에 들어가 경계를 많아야 한 번 넘는가.
+    ///
+    /// **주소도 길고 글도 길면 링크로 내지 않는다.** 분할기는 조각마다 여는 태그(주소)를 다시 쓰는데, 주소가
+    /// 한도에 가까우면 조각마다 내용이 몇 글자씩만 들어가 출력이 입력의 수십·수천 배가 된다 — 주소 4,000자에
+    /// 글 40KB 인 링크가 텔레그램 메시지 600통이 됐다. 글과 주소는 그대로 남는다(`unlinked`).
+    /// [`Vocab::makes_anchor`] 는 글을 보기 전에도 묻는 자리가 있어서(라벨 안 링크) 주소만 본다.
+    fn anchor_fits(&self, text: &str, url: &str) -> bool {
+        let wrap = match self.channel {
+            Channel::TelegramHtml => "<a href=\"\"></a>".len(),
+            Channel::SlackMrkdwn => "<|>".len(),
+            _ => return true,
+        };
+        let open = escaped_len(url) + wrap;
+        open <= self.limit / 4 || open.saturating_add(text.chars().count()) <= self.limit
+    }
+
     /// 링크를 적는다. 텍스트는 이미 렌더된 것을 받는다.
     pub fn link(&self, text: &str, url: &str, out: &mut String) {
         match self.channel {
@@ -364,7 +381,7 @@ impl Vocab {
                 // **한도를 넘는 주소는 링크로 내지 않는다.** 여는 태그 하나가 메시지를
                 // 다 차지하면 조각을 아무리 나눠도 내용이 한 글자도 안 들어간다.
                 // 주소는 괄호에 넣어 글로 내보낸다 — 링크는 죽어도 내용은 산다.
-                if !self.makes_anchor(url) {
+                if !self.makes_anchor(url) || !self.anchor_fits(text, url) {
                     self.unlinked(text, url, out);
                     return;
                 }
@@ -391,7 +408,7 @@ impl Vocab {
             Channel::SlackMrkdwn => {
                 // `<주소|글>` 이다. 스킴이 없는 주소(`./a.md`)와 한도를 넘는 주소는 글과 주소를 둔다(`makes_anchor`).
                 // 주소 안의 `|` 는 글과 주소를 가르는 자리라 퍼센트로 쓰고, `&` `<` `>` 는 엔티티로 쓴다.
-                if !self.makes_anchor(url) {
+                if !self.makes_anchor(url) || !self.anchor_fits(text, url) {
                     self.unlinked(text, url, out);
                     return;
                 }

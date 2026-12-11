@@ -133,7 +133,7 @@ fn split_hard(text: &str, limit: usize, v: &Vocab) -> Vec<String> {
                 // 남지 않는다 — 그러면 닫고 나서 한도를 넘는다.
                 probe.copy_from(&markup);
                 probe.feed(rest, v);
-                let budget = limit.saturating_sub(probe.reserve(v));
+                let budget = limit.saturating_sub(probe.capped_close_len(limit, v));
                 let n = rest.chars().count();
                 if len + n <= budget {
                     std::mem::swap(&mut markup, &mut probe);
@@ -152,26 +152,25 @@ fn split_hard(text: &str, limit: usize, v: &Vocab) -> Vec<String> {
                 }
                 // 공백 하나 없는 덩어리다 — 글자로 끊는다.
                 //
-                // 예산이 0 이면 **이 덩어리가 여는 태그가 한도만 하다는 뜻**이다. 그런
-                // 태그는 이 채널에서 애초에 쓸 수 없다 — 한 글자씩 끊어 봐야 조각만
-                // 쏟아진다. 지금 열려 있는 것 기준으로 최대한 담고, 닫을 자리는 `cut`
-                // 이 마크업을 버려서 만든다.
-                let room = if budget == 0 { limit.saturating_sub(markup.reserve(v)) } else { budget };
+                // 예산이 0 이면 **이 덩어리를 넣은 뒤 닫는 몫만으로 한도가 찬다는 뜻**이다. 한 글자씩
+                // 끊어 봐야 조각만 쏟아진다. 지금 열려 있는 것 기준으로 최대한 담고, 닫을 자리는
+                // `cut` 이 마크업을 버려서 만든다.
+                let room = if budget == 0 { limit.saturating_sub(markup.close_len()) } else { budget };
                 let mut take = room.saturating_sub(len).max(1);
                 // **예산은 실제로 끊는 자리의 마크업으로 다시 잰다.** 위의 `budget` 은 덩어리
                 // 전체를 먹인 뒤의 것이라, `**` + 공백 없는 2만 자 + `**` 처럼 닫는 마커가 덩어리
                 // 끝에 있으면 "열린 것 없음"으로 잰다. 그러면 한도까지 채운 뒤 `cut` 이 닫는
                 // 마커를 붙여 한도를 넘긴다(4,100자 텔레그램 조각). 자른 앞부분만 먹여 보고,
-                // 닫고 다시 여는 몫이 안 들어가면 그만큼 덜 담는다.
+                // 닫는 몫이 안 들어가면 그만큼 덜 담는다.
                 let end = loop {
                     let end = rest.char_indices().nth(take).map_or(rest.len(), |(i, _)| i);
                     let end = if v.entities() { entity_cut(rest, end) } else { end };
                     probe.copy_from(&markup);
                     probe.feed(&rest[..end], v);
-                    let reserve = probe.reserve(v);
+                    let reserve = probe.capped_close_len(limit, v);
                     let need = len + rest[..end].chars().count() + reserve;
-                    // 다시 열 수 없을 만큼 큰 마크업(`budget == 0`, 한도만 한 여는 태그)은 줄여
-                    // 봐야 소용없다 — `cut` 이 버린다. 한 글자씩 조각만 쏟아지니 그대로 간다.
+                    // 닫는 몫만으로 한도가 차는 마크업(`budget == 0`)은 줄여 봐야 소용없다 — `cut`
+                    // 이 버린다. 한 글자씩 조각만 쏟아지니 그대로 간다.
                     if need <= limit || take == 1 || budget == 0 || reserve >= limit {
                         break end;
                     }
@@ -387,6 +386,16 @@ impl SpanKind {
         }
     }
 
+    /// 닫는 데 드는 글자 수.
+    fn close_len(self) -> usize {
+        match self {
+            SpanKind::Code(run) => run,
+            SpanKind::Emph(m) => m.len(),
+            SpanKind::Tag(name) => name.len() + 3,
+            SpanKind::Link(..) => 1,
+        }
+    }
+
     /// 닫고 다시 여는 데 드는 글자 수.
     fn reopen_len(self) -> usize {
         match self {
@@ -548,7 +557,7 @@ fn scan_spans(ch: &[char], mrkdwn: bool) -> Vec<Span> {
                 }
                 Some((name, true, len)) => {
                     if open.last().map(|o| o.0) == Some(SpanKind::Tag(name)) {
-                        let (kind, start) = open.pop().expect("방금 확인했다");
+                        let (kind, start) = open.pop().expect("the top of the stack was just checked");
                         spans.push(Span { kind, start, end: i + len });
                     }
                     i += len;
@@ -592,7 +601,7 @@ fn scan_spans(ch: &[char], mrkdwn: bool) -> Vec<Span> {
         for m in markers {
             let kind = SpanKind::Emph(m);
             if closes && open.last().map(|o| o.0) == Some(kind) {
-                let (_, start) = open.pop().expect("방금 확인했다");
+                let (_, start) = open.pop().expect("the top of the stack was just checked");
                 spans.push(Span { kind, start, end: at + m.len() });
             } else if opens {
                 open.push((kind, at));
@@ -764,17 +773,54 @@ impl Markup {
         }
     }
 
-    /// 지금 끊으면 닫고 다시 여는 데 드는 글자 수. 미리 빼 두지 않으면 한도를 넘긴다.
-    fn reserve(&self, v: &Vocab) -> usize {
-        let mut n: usize = self.tags.iter().map(|(name, full)| name.chars().count() + 3 + full.chars().count()).sum();
-        if let Some(info) = &self.fence {
-            // 닫는 펜스 + 다시 여는 펜스.
-            n += 4 + 4 + info.chars().count();
+    /// 지금 끊으면 닫는 데 드는 글자 수. 미리 빼 두지 않으면 닫고 나서 한도를 넘긴다.
+    ///
+    /// **다시 여는 몫은 세지 않는다.** 다시 연 앞부분은 이미 조각 길이(`len`)에 들어 있고, 다음 조각에서
+    /// 여는 것은 그 조각의 몫이다. 예전에는 그것까지 빼서 다시 여는 몫이 두 번 빠졌고, 주소가 한도의
+    /// 절반쯤인 링크 안에서는 조각마다 내용이 한 글자씩만 들어갔다 — 43KB 가 텔레그램 241MB 가 됐다.
+    fn close_len(&self) -> usize {
+        let mut n: usize = self.tags.iter().map(|(name, _)| name.chars().count() + 3).sum();
+        if self.fence.is_some() {
+            // 닫는 펜스 — 줄바꿈과 백틱 셋.
+            n += 4;
         }
-        // 스팬은 닫는 마커와 다시 여는 마커, 두 번.
-        n += self.open_spans().map(|sp| sp.kind.reopen_len()).sum::<usize>();
-        let _ = v;
+        n += self.open_spans().map(|sp| sp.kind.close_len()).sum::<usize>();
         n
+    }
+
+    /// [`Markup::close_len`] 과 같되, **이월하는 마크업이 한도의 절반을 넘으면 먼저 버린다**(마크다운 채널).
+    ///
+    /// 닫고 다시 여는 몫만으로 조각이 거의 차면 조각마다 내용이 몇 글자씩만 들어가 출력이 입력의
+    /// 수천 배가 된다 — 겹친 `<sub>` 6,000개와 본문 40KB 가 GitHub 출력 4GB 가 됐다. 버리면 그 뒤의 닫는
+    /// 마커는 글자로 남지만, 이런 입력에서는 꾸밈보다 내용이 먼저다. 절반을 남기면 출력은 입력의 두 배
+    /// 안쪽이다.
+    ///
+    /// 텔레그램과 `mrkdwn` 은 버리지 않는다. 텔레그램은 태그를 출력 글자로 따라가서, 버리면 뒤에 오는
+    /// 닫는 태그가 짝 없이 남아 메시지가 통째로 거절된다. `mrkdwn` 은 링크의 닫는 `>` 가 글자로 샌다.
+    /// 둘 다 크게 이월하는 마크업은 링크뿐이라, 그것이 길어지지 않게 하는 것은 렌더러 몫이다(`Vocab::link`).
+    ///
+    /// 닫는 몫과 이월 몫을 **한 번에 잰다** — `open_spans` 는 블록의 스팬을 다 훑어서, 따로 재면 분할이
+    /// 두 배 느려졌다(5.8MB 문서 16초 → 32초).
+    fn capped_close_len(&mut self, limit: usize, v: &Vocab) -> usize {
+        let (mut close, mut carried) = (0usize, 0usize);
+        for (name, full) in &self.tags {
+            let n = name.chars().count() + 3;
+            close += n;
+            carried += n + full.chars().count();
+        }
+        if let Some(info) = &self.fence {
+            close += 4;
+            carried += 4 + 4 + info.chars().count();
+        }
+        for sp in self.open_spans() {
+            close += sp.kind.close_len();
+            carried += sp.kind.reopen_len();
+        }
+        if carried * 2 > limit && !matches!(v.channel, Channel::TelegramHtml | Channel::SlackMrkdwn) {
+            self.forget();
+            return 0;
+        }
+        close
     }
 
     fn close_all(&self, out: &mut String, v: &Vocab) {
@@ -793,7 +839,8 @@ impl Markup {
         }
     }
 
-    /// 열린 것을 없던 일로 한다. 이미 닫아서 내보낸 뒤에만 부른다.
+    /// 열린 것을 없던 일로 한다 — 닫지도 다시 열지도 않는다. 이미 닫아서 내보냈거나(`cut`), 닫는 것까지
+    /// 포기한 마크업(`capped_close_len`)에만 쓴다.
     fn forget(&mut self) {
         self.tags.clear();
         self.fence = None;

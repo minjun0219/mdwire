@@ -1498,6 +1498,34 @@ fn caller_limit_overrides_the_channel_limit() {
     assert!(!out.contains("<a href"), "한도 256 에 300자 주소 링크: {out}");
 }
 
+/// **조각마다 다시 여는 마크업이 출력을 불리지 않는다.** 주소가 한도의 절반쯤인 링크에 긴 글이 붙거나
+/// (텔레그램 43KB → 241MB, `mrkdwn` 42KB → 125MB), 원문 인라인 태그가 수천 겹이면(GitHub 70KB → 4GB)
+/// 조각마다 마크업만 다시 열다 내용이 한 글자씩만 들어갔다. 출력은 입력의 두 배 안쪽이고 조각은 한도를 지킨다.
+#[test]
+fn reopened_markup_does_not_amplify_output() {
+    let link = |url: usize| format!("[{}](https://e.test/{})", "a ".repeat(20_000), "x".repeat(url));
+    let cases = [
+        (Channel::TelegramHtml, link(3000), None),
+        (Channel::TelegramHtml, link(4000), None),
+        (Channel::TelegramHtml, link(120), Some(mdwire::MIN_LIMIT)),
+        (Channel::SlackMrkdwn, link(2000), None),
+        (Channel::GithubMarkdown, "<sub>".repeat(8000) + &"a ".repeat(20_000), None),
+        (Channel::GithubMarkdown, "<sub>".repeat(30) + &"a ".repeat(2000), Some(mdwire::MIN_LIMIT)),
+    ];
+    for (channel, input, limit) in cases {
+        let opts = mdwire::Options { limit, ..Default::default() };
+        let limit = limit.unwrap_or(channel.limit());
+        let parts = mdwire::render_with(&input, channel, opts).parts;
+        let out: usize = parts.iter().map(|p| p.chars().count()).sum();
+        let name = channel.name();
+        assert!(out <= input.chars().count() * 2, "{name}: 입력 {}자가 출력 {out}자", input.chars().count());
+        assert!(parts.iter().all(|p| p.chars().count() <= limit), "{name}: 한도를 넘은 조각");
+    }
+    // 주소가 길어도 링크 전체가 한 통에 들어가면 링크로 둔다.
+    let short = format!("[문서](https://e.test/{})", "x".repeat(3000));
+    assert!(render(&short, Channel::TelegramHtml).join("").contains("<a href"));
+}
+
 /// **한도가 마크업보다 작아도 태그 한가운데서 가르지 않는다.** 한도 1 로 텔레그램 `**x**` 를 나누면
 /// `<` · `b` · `></b>` 가 됐다(리뷰에서 나왔다) — 최소 한도([`mdwire::MIN_LIMIT`])로 올린다. 브라우저
 /// 채널은 분할기가 블록 태그를 여닫지 않아 한도를 보지 않는다.
@@ -1664,6 +1692,20 @@ fn long_unclosed_wikilinks_preserve_text() {
     let o = |s| one(s, Channel::ObsidianMarkdown);
     assert_eq!(o("`[[5~6 [[7~8\n[[9~0]] [[1~"), "`[[5\\~6 [[7\\~8\n[[9~0]] [[1\\~");
     assert_eq!(o("[[]][[5~6]]"), "[[]][[5~6]]");
+}
+
+/// 인라인 태그마다 "태그뿐인 줄인가"를 줄 끝까지 다시 재던 입력(브라우저 채널). 짝 없는 태그는 내용이 없어
+/// 빈 문단이 된다. 큰 줄을 완성본과 스트리밍 끝에서 본다.
+#[test]
+fn long_runs_of_inline_tags_stay_linear() {
+    for input in ["<sub>".repeat(100_000), "</sub>".repeat(100_000)] {
+        assert_eq!(one(&input, Channel::Html), "<p></p>");
+        let mut s = Streamer::new(Channel::Html);
+        let mut acc = String::new();
+        for chunk in input.as_bytes().chunks(4096) { s.push_into(std::str::from_utf8(chunk).unwrap(), &mut acc); }
+        s.finish_into(&mut acc);
+        assert_eq!(acc, "<p></p>");
+    }
 }
 
 /// 라벨 재귀가 프로세스를 죽이던 입력. 한도 뒤의 원문도 HTML 본문으로 escape해야 한다.

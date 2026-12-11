@@ -262,4 +262,6 @@ jobs:
           # Trusted Publishing 은 npm 11.5.1 이상이 필요하다. 러너의 npm 은 10 이다(Node 는 22 라 된다).
           # **전역으로 올리지 않는다** — `npm install -g npm` 은 러너의 /usr/local 에 man 페이지를
           # 쓰다 EACCES 로 죽었다(v0.1.5). npx 로 그 판을 한 번 빌려 쓴다.
-          npx --yes npm@^11.5.1 publish "mdwire-$VERSION.tgz"
+          # **판은 정확히 고정한다.** 이 잡은 게시 신분증(`id-token: write`)을 쥐고 있어서, 범위(`^11`)로
+          # 받으면 그날 올라온 npm 이 검증 없이 그 권한으로 돈다. 11.21.3 은 v0.2.2 를 올린 판이다.
+          npx --yes npm@11.21.3 publish "mdwire-$VERSION.tgz"
