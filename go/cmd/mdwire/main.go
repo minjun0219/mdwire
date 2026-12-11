@@ -48,7 +48,7 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 		switch args[i] {
 		case "--channel":
 			if i+1 >= len(args) {
-				return fmt.Errorf("--channel 에 값이 없다")
+				return fmt.Errorf("--channel needs a value")
 			}
 			i++
 			channel = args[i]
@@ -58,26 +58,26 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 			report = true
 		case "--batch":
 			if i+1 >= len(args) {
-				return fmt.Errorf("--batch 에 값이 없다")
+				return fmt.Errorf("--batch needs a value")
 			}
 			i++
 			if args[i] != "jsonl" {
-				return fmt.Errorf("모르는 --batch 형식: %s (jsonl 만 받는다)", args[i])
+				return fmt.Errorf("unknown --batch format: %s (only jsonl)", args[i])
 			}
 			batch = true
 		case "--limit":
 			if i+1 >= len(args) {
-				return fmt.Errorf("--limit 에 값이 없다")
+				return fmt.Errorf("--limit needs a value")
 			}
 			i++
 			n, err := strconv.Atoi(args[i])
 			if err != nil || n < 1 {
-				return fmt.Errorf("--limit 은 1 이상의 정수여야 한다: %s", args[i])
+				return fmt.Errorf("--limit must be a positive integer: %s", args[i])
 			}
 			opts.Limit = n
 		case "--html-line-breaks":
 			if i+1 >= len(args) {
-				return fmt.Errorf("--html-line-breaks 에 값이 없다")
+				return fmt.Errorf("--html-line-breaks needs a value")
 			}
 			i++
 			switch args[i] {
@@ -86,11 +86,11 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 			case "space":
 				opts.HTML.LineBreaks = mdwire.LineBreaksSpace
 			default:
-				return fmt.Errorf("--html-line-breaks 는 br 또는 space 여야 한다: %s", args[i])
+				return fmt.Errorf("--html-line-breaks must be br or space: %s", args[i])
 			}
 		case "--html-images":
 			if i+1 >= len(args) {
-				return fmt.Errorf("--html-images 에 값이 없다")
+				return fmt.Errorf("--html-images needs a value")
 			}
 			i++
 			switch args[i] {
@@ -99,11 +99,11 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 			case "load":
 				opts.HTML.Images = mdwire.ImagesLoad
 			default:
-				return fmt.Errorf("--html-images 는 link 또는 load 여야 한다: %s", args[i])
+				return fmt.Errorf("--html-images must be link or load: %s", args[i])
 			}
 		case "--html-schemes":
 			if i+1 >= len(args) {
-				return fmt.Errorf("--html-schemes 에 값이 없다")
+				return fmt.Errorf("--html-schemes needs a value")
 			}
 			i++
 			// 빈 목록도 nil 이 아니게 둔다 — nil 은 기본 목록이라는 뜻이다.
@@ -115,29 +115,29 @@ func runWith(args []string, in io.Reader, out, errOut io.Writer) error {
 			}
 			opts.HTML.Schemes = schemes
 		case "-h", "--help":
-			fmt.Fprint(out, "사용법: mdwire --channel telegram-html|slack-markdown|slack-mrkdwn|github-markdown|notion-markdown|obsidian-markdown|plain|html [--limit N] [--html-line-breaks br|space] [--html-images link|load] [--html-schemes http,https,mailto] [--stream] [--report] [--batch jsonl] < input.md\n")
+			fmt.Fprint(out, "usage: mdwire --channel telegram-html|slack-markdown|slack-mrkdwn|github-markdown|notion-markdown|obsidian-markdown|plain|html [--limit N] [--html-line-breaks br|space] [--html-images link|load] [--html-schemes http,https,mailto] [--stream] [--report] [--batch jsonl] < input.md\n")
 			return nil
 		default:
-			return fmt.Errorf("모르는 인자: %s", args[i])
+			return fmt.Errorf("unknown argument: %s", args[i])
 		}
 	}
 	ch, ok := mdwire.ParseChannel(channel)
 	if !ok {
-		return fmt.Errorf("모르는 채널: %q (telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html)", channel)
+		return fmt.Errorf("unknown channel: %q (telegram-html · slack-markdown · slack-mrkdwn · github-markdown · notion-markdown · obsidian-markdown · plain · html)", channel)
 	}
 	// 쓰기·비우기 실패를 삼키지 않는다 — 닫힌 파이프나 가득 찬 장치에 잘린 출력을 내고 0 으로
 	// 끝나면 호출자가 배달 실패를 알 수 없다.
 	w := bufio.NewWriter(out)
 	if batch {
 		if stream {
-			return fmt.Errorf("--batch 와 --stream 은 같이 쓸 수 없다")
+			return fmt.Errorf("--batch and --stream cannot be used together")
 		}
 		failed, err := batchJSONL(ch, opts, in, w)
 		if err != nil {
 			return err
 		}
 		if failed > 0 {
-			return fmt.Errorf("%d줄을 읽지 못했다", failed)
+			return fmt.Errorf("could not read %d line(s)", failed)
 		}
 		return nil
 	}
@@ -259,23 +259,23 @@ func batchJSONL(ch mdwire.Channel, opts mdwire.Options, in io.Reader, w *bufio.W
 // 구현마다 이스케이프가 달라진다. 에러 문구는 러스트 CLI 와 같다.
 func readDoc(line []byte) (id, text, msg string) {
 	if hasLoneSurrogate(line) {
-		return "", "", "짝 없는 UTF-16 서로게이트가 있다"
+		return "", "", "unpaired UTF-16 surrogate"
 	}
 	// encoding/json 은 잘못된 UTF-8 을 U+FFFD 로 바꿔 받는다. 러스트는 거절한다 — 같게 거절한다.
 	var fields map[string]json.RawMessage
 	if !utf8.Valid(line) || json.Unmarshal(line, &fields) != nil || fields == nil {
-		return "", "", "JSON 객체가 아니다"
+		return "", "", "not a JSON object"
 	}
 	raw, ok := fields["text"]
 	if !ok {
-		return "", "", "text 가 없다"
+		return "", "", "missing text"
 	}
 	if len(raw) == 0 || raw[0] != '"' || json.Unmarshal(raw, &text) != nil {
-		return "", "", "text 는 문자열이어야 한다"
+		return "", "", "text must be a string"
 	}
 	if raw, ok := fields["id"]; ok {
 		if c := raw[0]; c != '"' && c != '-' && (c < '0' || c > '9') {
-			return "", "", "id 는 문자열이나 숫자여야 한다"
+			return "", "", "id must be a string or a number"
 		}
 		id = string(raw)
 	}

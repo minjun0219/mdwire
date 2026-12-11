@@ -479,7 +479,7 @@ impl Inline {
                 // 글자로 되돌리고 이쪽을 새 막힌 마커로 연다. 두면 앞의 것이 뒤의 거울 짝을 가로챈다.
                 Some(at) if self.open[at].hemmed.is_some() && hemmed_here => {
                     self.reopen_at(at, out, v, (emph, take, c, after_space, prev, split));
-                    let top = self.open.last_mut().expect("방금 넣었다");
+                    let top = self.open.last_mut().expect("an entry was just pushed");
                     top.guess = true;
                     top.hemmed = Some(self.line);
                 }
@@ -619,7 +619,7 @@ impl Inline {
         while self.open.len() > at + 1 {
             self.finalize(out, v, false);
         }
-        let old = self.open.pop().expect("at 은 유효한 인덱스다");
+        let old = self.open.pop().expect("at is a valid index");
         if old.run == 1 || (old.guess && (old.after_space || old.split || old.hemmed.is_some())) {
             let inside = self.inside(old.ch, v);
             insert_marker(out, old.at, (old.ch, old.run), old.before, inside, v, &mut self.repairs);
