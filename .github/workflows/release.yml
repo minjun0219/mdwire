@@ -217,7 +217,7 @@ jobs:
           echo "crates=${todo# }" >> "$GITHUB_OUTPUT"
       # 외부 액션을 안 쓰는 이 저장소의 예외다. OIDC 토큰을 crates.io 토큰으로 바꾸고, 잡이
       # 끝나면 되돌리는(revoke) 공식 액션이라 손으로 짜지 않는다. 태그가 아니라 커밋으로 고정한다.
-      - uses: rust-lang/crates-io-auth-action@c6f97d42243bad5fab37ca0427f495c86d5b1a18 # v1.0.5
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         if: steps.todo.outputs.crates != ''
         id: auth
       - name: 올리기
