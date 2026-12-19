@@ -569,9 +569,18 @@ append-only 는 대가가 있다. 강조·표·펜스가 닫힐 때까지 화면
 
 **슬랙은 세 길 모두 `markdown_text` 하나로 보낸다**(`slack-markdown`). 새 메시지 `chat.postMessage`, 편집
 `chat.update`, 스트림 `chat.appendStream` 이 같은 필드를 받는다(슬랙 문서, 2026-12 확인). `text` · `blocks` 와
-함께 쓰면 `markdown_text_conflict` 로 거절된다. **`chat.update` 는 아직 재지 않았다** — `markdown_text` 로 올린
-메시지를 `markdown_text` 로 고칠 때 `block_mismatch`(rich_text 블록을 다른 블록으로 못 바꾼다)가 나는지,
-저장된 rich_text 가 `chat.postMessage` 와 같은지 재면 이 절을 고친다.
+함께 쓰면 `markdown_text_conflict` 로 거절된다.
+
+**`chat.update` 는 rich_text 블록을 표로 바꾸지 못한다**(실측 2026-12-19, 봇 DM, 10케이스). `markdown_text`
+로 올린 메시지를 `markdown_text` 로 고치면, 저장된 blocks 가 처음부터 `chat.postMessage` 로 보낸 것과 같다
+(`block_id` 제외). 표 → 표, 표 → 문단, 문단 → 문단 + 표, 문단 + 표 → 문단 + 표 + 문단은 모두 들어갔다.
+거절된 것은 하나다 — 표의 헤더 줄만 온 단계(`| 환경 | 재현 | 응답 시`)는 아직 표가 아니라 rich_text 로
+저장되고, 그 자리를 표로 바꾸는 갱신은 전부 `block_mismatch` 로 거절됐다. 메시지는 거절 전 모양으로 남는다.
+슬랙 문서의 `block_mismatch` 설명("Rich-text blocks cannot be replaced with non-rich-text blocks")과 맞는다.
+
+그래서 표로 시작하는 답을 `preview` 와 함께 `chat.update` 로 흘리면, 구분 줄이 오기 전 미리보기가 헤더를
+글로 그리는 순간부터 표로 바뀌지 못한다. 문단 뒤에 오는 표의 헤더 줄이 별도 rich_text 블록으로 저장돼 같은
+식으로 막히는지는 재지 않았다. 미리보기가 구분 줄 전까지 표 첫 줄을 붙들지는 정하지 않았다.
 
 - **꼬리는 "지금 입력이 끝났다면"이다.** 엔진을 복제해 `finish` 한다 — 열린 강조는 닫고
   (`**굵` → `<b>굵</b>`), 표는 지금까지 온 행으로, 펜스는 닫는다. 코드 스팬만 닫는 백틱을 넣어

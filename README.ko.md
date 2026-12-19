@@ -95,6 +95,9 @@ for await (const chunk of tokens) {
 await append(t.finish());
 ```
 
+슬랙 `chat.update` 는 rich_text 블록을 표로 바꾸지 못합니다(2026-12-19 실측). 미리보기에서 헤더 줄이 이미 글로
+그려진 표는 글로 남고, 그 편집은 `block_mismatch` 로 거절됩니다.
+
 React 에서는 `@minjun0219/mdwire/react` 가 `createElement` 로 요소를 만들며 `innerHTML` 을
 쓰지 않습니다. 이스케이프, 허용 태그, 링크 스킴은 코어의 `html` 채널 한 곳에서 정하고, 태그마다 어떤
 컴포넌트로 렌더링할지는 사용하는 쪽이 정합니다. 다른 프레임워크에서는 `@minjun0219/mdwire/events` 로 같은

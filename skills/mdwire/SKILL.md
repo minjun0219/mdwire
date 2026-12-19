@@ -125,6 +125,8 @@ const { elements, push, finish } = useMarkdownStream();       // streaming: push
 - `renderWithReport` results, their `repairs`, and `Streamer` live in WASM memory: call `free()` (or `using`).
 - `render` is enough when you do not need the repair report.
 - `limit` below 256 is raised to 256; every part needs room to close and reopen markup.
+- Slack `chat.update` cannot turn a rich-text block into a table: once a preview drew a table's header line
+  as text, later edits that make it a table fail with `block_mismatch` (measured 2026-12-19).
 - The repair report (`renderWithReport`, `mdwire --report`) counts how often the model broke its own
   formatting — useful to log per answer. `guessedPair` counts emphasis mdwire paired by a guess
   (`값**(합계)**를`); a non-zero count marks an answer worth a look.
