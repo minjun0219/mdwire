@@ -7,7 +7,7 @@ Pipeline: normalize → render for channel → split safely → send.
 Channels (the name each API takes):
 
 - `telegram-html` — Telegram `parse_mode: "HTML"` (nine tags, 4096-character limit)
-- `slack-markdown` — Slack `markdown_text` (standard Markdown, 12,000)
+- `slack-markdown` — Slack `markdown_text` on `chat.postMessage`, `chat.update` or `chat.appendStream` (standard Markdown, 12,000)
 - `slack-mrkdwn` — Slack's legacy `mrkdwn` for `section`/`context` text, attachments and `chat.postMessage` `text` (3,000): `*bold*`, `_italic_`, `<url|text>`, `&` `<` `>` as entities; not measured in Slack yet
 - `github-markdown` — GitHub comments, GFM (65,536); a `~` or `<` meant as a character is escaped
 - `notion-markdown` — Notion page body, Notion-flavored Markdown (65,536); inline HTML Notion cannot draw is stripped
@@ -27,7 +27,7 @@ Use mdwire when:
 Things that are easy to get wrong:
 
 - Streaming is append-only: what `push` returns is final and `finish` only appends the tail, so the pieces concatenated equal a one-shot `render` (unless the document is long enough to be split into parts).
-- A channel that rewrites the whole message (Telegram edit) sends the accumulated output plus `preview()`. An append-only channel (Slack `appendStream`) sends each `push` piece as is and never calls `preview()`.
+- A channel that rewrites the whole message (Telegram edit, Slack `chat.update`) sends the accumulated output plus `preview()`. An append-only channel (Slack `chat.appendStream`) sends each `push` piece as is and never calls `preview()`.
 - The repair report counts what the normalizer fixed: closed emphasis, closed code fences, backtick runs kept as text, dropped `**` — and what the channel rewrote: escapes, tag emphasis, stripped HTML, bullets, tables, converted markers.
 - One Rust core with no dependencies. The CLI, the npm package (WASM) and the Go implementation are held to the same test cases.
 - `SPEC.md` and `DESIGN.md` are written in Korean.

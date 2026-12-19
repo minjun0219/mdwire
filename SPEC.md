@@ -567,6 +567,12 @@ append-only 는 대가가 있다. 강조·표·펜스가 닫힐 때까지 화면
 다시 그리는 쪽(React, 텔레그램 `editMessageText`, 슬랙 `chat.update`)은 앞 글을 고칠 수 있으니 그
 대가를 낼 이유가 없다. 그래서 **그쪽의 기본값은 `Streamer::preview`** 다.
 
+**슬랙은 세 길 모두 `markdown_text` 하나로 보낸다**(`slack-markdown`). 새 메시지 `chat.postMessage`, 편집
+`chat.update`, 스트림 `chat.appendStream` 이 같은 필드를 받는다(슬랙 문서, 2026-12 확인). `text` · `blocks` 와
+함께 쓰면 `markdown_text_conflict` 로 거절된다. **`chat.update` 는 아직 재지 않았다** — `markdown_text` 로 올린
+메시지를 `markdown_text` 로 고칠 때 `block_mismatch`(rich_text 블록을 다른 블록으로 못 바꾼다)가 나는지,
+저장된 rich_text 가 `chat.postMessage` 와 같은지 재면 이 절을 고친다.
+
 - **꼬리는 "지금 입력이 끝났다면"이다.** 엔진을 복제해 `finish` 한다 — 열린 강조는 닫고
   (`**굵` → `<b>굵</b>`), 표는 지금까지 온 행으로, 펜스는 닫는다. 코드 스팬만 닫는 백틱을 넣어
   준다(안 닫힌 코드 스팬은 완성본에서 글자로 되돌아가, 그대로 두면 여는 백틱이 비친다).

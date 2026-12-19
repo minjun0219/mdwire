@@ -24,7 +24,7 @@ not run it through another Markdown converter first.
 | Channel | Send it as | Limit |
 |---|---|---|
 | `telegram-html` | Telegram `sendMessage` / `editMessageText` with `parse_mode: "HTML"` | 4,096 |
-| `slack-markdown` | Slack `chat.postMessage` `markdown_text` (not `text`/mrkdwn) | 12,000 |
+| `slack-markdown` | Slack `markdown_text` on `chat.postMessage`, `chat.update` or `chat.appendStream` (not `text`/mrkdwn, not with `blocks`) | 12,000 |
 | `slack-mrkdwn` | Slack legacy mrkdwn, where a `markdown` block cannot go: `section`/`context` text, attachments, `chat.postMessage` `text`. Not measured in Slack yet | 3,000 |
 | `github-markdown` | GitHub issue/PR comment or body | 65,536 |
 | `notion-markdown` | Notion page body (Notion-flavored Markdown) | 65,536 |
@@ -87,7 +87,7 @@ legacy Slack mrkdwn `*bold*` reads as italic and a single `~x~` stays literal. P
 ```ts
 import { Streamer } from "@minjun0219/mdwire";
 
-// The channel redraws the whole message (Telegram editMessageText): accumulated output + preview().
+// The channel redraws the whole message (Telegram editMessageText, Slack chat.update): accumulated output + preview().
 const s = new Streamer("telegram-html");
 let acc = "";
 for await (const token of tokens) {
@@ -98,7 +98,7 @@ acc += s.finish();
 if (s.revised()) await edit(acc);
 s.free();
 
-// The channel only appends (Slack appendStream): send each push() piece; never call preview().
+// The channel only appends (Slack chat.appendStream): send each push() piece; never call preview().
 const t = new Streamer("slack-markdown");
 for await (const token of tokens) {
   const piece = t.push(token);
