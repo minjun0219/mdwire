@@ -80,7 +80,7 @@ s.free();
 | `repairs()` | `Repairs` | What was repaired so far — the whole document after `finish`. |
 | `free()` | | Releases the WASM memory. |
 
-For an append-only channel (Slack `appendStream`), send each `push` piece and never call `preview()`.
+For an append-only channel (Slack `chat.appendStream`), send each `push` piece and never call `preview()`.
 See [the streaming contract](/mdwire/docs/#the-streaming-contract).
 
 ## `RenderOptions`

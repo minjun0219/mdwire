@@ -23,7 +23,9 @@ LLM 마크다운  →  정규화  →  채널별 렌더링  →  안전한 분�
    넘는 강조, 닫히지 않은 코드펜스가 흔합니다. 렌더링하기 전에 고칩니다.
 2. **렌더링.** 채널이 실제로 받는 문법으로 출력합니다. Telegram HTML 은 태그 아홉 개만 받고,
    Slack `markdown_text` 는 표준 마크다운을 그대로 받되, 문자로 쓴 `*` 는 슬랙이 강조로 다시 읽지 않게
-   `\*` 로 출력합니다. `markdown` 블록을 못 쓰는 자리(`section`·`context` 텍스트, 첨부)에는 `slack-mrkdwn` 이
+   `\*` 로 출력합니다. 새 메시지(`chat.postMessage`), 편집(`chat.update`), 스트림(`chat.appendStream`) 모두
+   `markdown_text` 로 보냅니다.
+   `markdown` 블록을 못 쓰는 자리(`section`·`context` 텍스트, 첨부)에는 `slack-mrkdwn` 이
    레거시 문법으로 씁니다. `*굵게*`, `_기울임_`, `<주소|글>`, `&`·`<`·`>` 는 엔티티이고, 마커에 글자가 붙으면
    사이에 폭 없는 공백을 끼웁니다(슬랙에서는 아직 측정 전입니다). GitHub 도 표준 마크다운을 받지만 홑 `~` 를
    취소선으로, `<T>` 를 HTML 태그로 읽습니다. 그래서 문자로 쓴 `~`·`<` 는 이스케이프해서(`\~`, `\<`) 출력합니다.
@@ -72,7 +74,7 @@ import { render, renderWithReport, Streamer } from "@minjun0219/mdwire";   // np
 const parts = render(markdown, "telegram-html");
 const { repairs } = renderWithReport(markdown, "slack-markdown");
 
-// 메시지 전체를 다시 쓰는 채널(텔레그램 edit): acc 에 미리보기를 붙여 보냅니다. 보류 중인
+// 메시지 전체를 다시 쓰는 채널(텔레그램 edit, 슬랙 chat.update): acc 에 미리보기를 붙여 보냅니다. 보류 중인
 // 내용(열린 굵게, 표의 행, 코드 스팬)을 입력이 여기서 끝난 것처럼 렌더링하며, acc 자체는
 // 바꾸지 않습니다. 끝난 뒤 바뀐 것이 없으면 마지막 편집은 건너뜁니다.
 const s = new Streamer("telegram-html");
@@ -84,7 +86,7 @@ for await (const chunk of tokens) {
 acc += s.finish();
 if (s.revised()) await edit(acc);
 
-// 덧붙이기만 하는 채널(슬랙 appendStream): push 결과를 그대로 보내고 preview 는 쓰지 않습니다.
+// 덧붙이기만 하는 채널(슬랙 chat.appendStream): push 결과를 그대로 보내고 preview 는 쓰지 않습니다.
 const t = new Streamer("slack-markdown");
 for await (const chunk of tokens) {
   const piece = t.push(chunk);

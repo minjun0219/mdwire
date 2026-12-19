@@ -27,8 +27,10 @@ LLM markdown  →  normalize  →  render for channel  →  split safely  →  s
    prose, unclosed code fences. Repair before rendering.
 2. **Render.** Emit the syntax the channel actually accepts. Telegram HTML allows nine
    tags; Slack `markdown_text` takes standard Markdown directly, with a `*` meant as a character
-   escaped (`\*`) so Slack does not re-read it as emphasis. Where a `markdown` block cannot go
-   (`section` and `context` text, attachments), `slack-mrkdwn` writes the legacy syntax: `*bold*`,
+   escaped (`\*`) so Slack does not re-read it as emphasis. A new message (`chat.postMessage`), an
+   edit (`chat.update`) and a stream (`chat.appendStream`) all take it as `markdown_text`.
+   Where a `markdown` block cannot go (`section` and `context` text, attachments), `slack-mrkdwn`
+   writes the legacy syntax: `*bold*`,
    `_italic_`, `<url|text>`, entities for `&` `<` `>`, and a zero-width space between a marker and a
    letter it touches (not measured in Slack yet). GitHub takes standard Markdown too, but
    reads a lone `~` as strikethrough and `<T>` as an HTML tag — so a `~` or `<` meant as a
@@ -80,7 +82,7 @@ import { render, renderWithReport, Streamer } from "@minjun0219/mdwire";   // np
 const parts = render(markdown, "telegram-html");
 const { repairs } = renderWithReport(markdown, "slack-markdown");
 
-// A channel that rewrites the whole message (Telegram edit): send acc plus the preview —
+// A channel that rewrites the whole message (Telegram edit, Slack chat.update): send acc plus the preview —
 // what is still held (open bold, table rows, a code span) drawn as if the input ended here.
 // Keep acc itself untouched. After finish, skip the last edit if nothing changed.
 const s = new Streamer("telegram-html");
@@ -92,7 +94,7 @@ for await (const chunk of tokens) {
 acc += s.finish();
 if (s.revised()) await edit(acc);
 
-// An append-only channel (Slack appendStream): send each piece as is — never preview.
+// An append-only channel (Slack chat.appendStream): send each piece as is — never preview.
 const t = new Streamer("slack-markdown");
 for await (const chunk of tokens) {
   const piece = t.push(chunk);

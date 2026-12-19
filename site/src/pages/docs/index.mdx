@@ -23,7 +23,7 @@ A channel is where the output goes. Its name is the same string everywhere.
 | Name | Goes to | Limit |
 |---|---|---|
 | `telegram-html` | Telegram `parse_mode: "HTML"`. Nine tags (`b i u s code pre a blockquote tg-spoiler`), no headings or tables — a table goes out as a monospace block. | 4,096 |
-| `slack-markdown` | Slack `markdown_text`. Standard Markdown, which Slack converts itself; mdwire repairs, escapes a `*` meant as a character (`\*`) and splits. | 12,000 |
+| `slack-markdown` | Slack `markdown_text`, the same field on `chat.postMessage`, `chat.update` and `chat.appendStream`. Standard Markdown, which Slack converts itself; mdwire repairs, escapes a `*` meant as a character (`\*`) and splits. | 12,000 |
 | `slack-mrkdwn` | Slack's legacy `mrkdwn`, where a `markdown` block cannot go: `section` and `context` text, attachments, `chat.postMessage` `text`. `*bold*` `_italic_` `~strike~`, links as `<url\|text>`, `&` `<` `>` as entities; a heading becomes a bold line and a table a monospace block. Emphasis is closed on every line, and a zero-width space separates a marker from a letter it touches. Not measured in Slack yet. | 3,000 |
 | `github-markdown` | GitHub comments and PR bodies (GFM). A `~` or `<` meant as a character is escaped, and bold that GFM would not close (before a Korean particle) is written as `<strong>`. | 65,536 |
 | `notion-markdown` | Notion page body (Notion-flavored Markdown). Four heading levels; inline HTML Notion cannot draw is stripped, and an autolink becomes `[url](url)`. | 65,536 (not measured) |
@@ -87,7 +87,7 @@ Two ways to send while streaming, depending on the channel:
 | The channel… | Send | Example |
 |---|---|---|
 | rewrites the whole message | accumulated output **plus `preview()`** — what is still held, drawn as if the input ended here. After `finish`, skip the last edit when `revised()` is false. | Telegram `editMessageText`, Slack `chat.update`, React |
-| only appends | each `push` piece as is. Never `preview()`. | Slack `appendStream` |
+| only appends | each `push` piece as is. Never `preview()`. | Slack `chat.appendStream` |
 
 `closeOpen()` is the stricter sibling of `preview()`: it only closes block markup that is already out
 (`<blockquote>`, `<pre>`), without drawing what is held. Neither changes the streamer's state.
