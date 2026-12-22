@@ -231,11 +231,7 @@ func (in *inline) render(line []rune, out *[]byte, v vocab) {
 		if c == '\\' && i+1 < len(line) && isASCIIPunct(line[i+1]) {
 			if v.isMrkdwn() {
 				prev := in.prevChar(line, i)
-				// 줄 첫머리의 `\>` 는 인용이 아니다. 슬랙은 인용을 `&gt;` 로 시작하는 줄로 적어서, 그대로 내면
-				// 저자가 막은 인용이 다시 열린다. U+200B 를 앞에 두어 줄 첫머리에서 뗀다. 러스트 쪽과 같다.
-				if line[i+1] == '>' && (prev == noChar || prev == '\n') {
-					*out = appendRune(*out, zeroWidthSpace)
-				}
+				keepOffLineStart(line[i+1], prev, out, v)
 				next := noChar
 				if i+2 < len(line) {
 					next = line[i+2]
@@ -258,6 +254,28 @@ func (in *inline) render(line []rune, out *[]byte, v vocab) {
 			in.open = append(in.open, openMark{emph: emphCode, at: len(*out), run: run, ch: '`', afterSpace: prev == noChar || unicode.IsSpace(prev), before: prev, line: in.line})
 			i += run
 			continue
+		}
+
+		// An entity reference is one literal character. It never opens or closes markup: `&#42;` is an
+		// asterisk, not emphasis. Same as the Rust side.
+		// 엔티티 참조는 글자 하나다. 구문이 되지 않는다 — `&#42;` 는 별표지 강조가 아니다. 러스트 쪽과 같다.
+		if c == '&' && v.decodesEntities() {
+			if ch, n := entity(line[i:]); n > 0 {
+				prev, next := in.prevChar(line, i), noChar
+				if i+n < len(line) {
+					next = line[i+n]
+				}
+				keepOffLineStart(ch, prev, out, v)
+				if ch == '`' && v.isMrkdwn() {
+					// Written as in a code span: a real backtick here could join a run and open code.
+					// 코드 스팬 안처럼 쓴다. 진짜 백틱이면 옆 백틱과 런이 되어 코드를 열 수 있다.
+					v.codeChar(ch, out)
+				} else {
+					in.textCharAfter(ch, prev, next, out, v)
+				}
+				i += n
+				continue
+			}
 		}
 
 		if c != '*' && c != '_' && c != '~' {
@@ -870,6 +888,19 @@ func (in *inline) inside(c rune, v vocab) bool {
 	return false
 }
 
+// keepOffLineStart puts U+200B before a literal `>` at the start of a line. Slack mrkdwn writes a quote as a
+// line that starts with `&gt;`, so `\>` or `&gt;` there would open the quote the author avoided. Not measured
+// in Slack. Same as the Rust side.
+//
+// keepOffLineStart 는 줄 첫머리의 글자 `>` 앞에 U+200B 를 둔다. 슬랙 mrkdwn 은 인용을 `&gt;` 로 시작하는
+// 줄로 적어서, 거기 쓴 `\>` 나 `&gt;` 를 그대로 내면 저자가 막은 인용이 열린다. 슬랙에서 재지는 않았다.
+// 러스트 쪽과 같다.
+func keepOffLineStart(c, prev rune, out *[]byte, v vocab) {
+	if c == '>' && v.isMrkdwn() && (prev == noChar || prev == '\n') {
+		*out = appendRune(*out, zeroWidthSpace)
+	}
+}
+
 // textCharAfter 는 글자 하나를 본문으로 적는다. prev·next 는 원문에서 바로 앞뒤 글자다 — out 은 스트리밍
 // 중에 앞이 내보내져 비어 있을 수 있어서, 앞뒤 글자로 갈리는 판단은 원문으로 한다. mrkdwn 만 본다.
 //
@@ -923,6 +954,13 @@ func (in *inline) angle(line []rune, i int, out *[]byte, v vocab) int {
 			if unicode.IsSpace(c) {
 				return 0
 			}
+		}
+		// Slack hands `<url|text>` over with `&` already written as `&amp;`, so both halves are decoded.
+		// A bare `<url>` is a CommonMark autolink, where references are not read. Same as the Rust side.
+		// 슬랙은 `<url|텍스트>` 를 `&` 가 이미 `&amp;` 인 채로 넘겨서 양쪽을 다 푼다. 텍스트 없는 `<url>` 은
+		// CommonMark 오토링크라 참조를 읽지 않는다. 러스트 쪽과 같다.
+		if !bare && v.decodesEntities() {
+			url, label = decodeEntities(url), decodeEntities(label)
 		}
 		// 오토링크의 텍스트는 인라인으로 다시 읽지 않는다 — 주소 안의 `_` 가 기울임이 되면 안 된다.
 		// 텍스트 없는 `<url>` 의 라벨은 주소 그대로다 — 본문 이스케이프(GitHub 의 `\~`)을 하면 주소와
@@ -1058,6 +1096,11 @@ func (in *inline) renderImage(alt, url []rune, out *[]byte, v vocab) {
 
 func (in *inline) renderTarget(text, url []rune, out *[]byte, v vocab, image bool) {
 	scratch := in.scratch[:0]
+	// Decoded before the scheme is checked, so `javascript&#58;` cannot slip past the allowlist.
+	// 스킴을 보기 전에 푼다 — `javascript&#58;` 가 허용 목록을 빠져나가지 못하게.
+	if v.decodesEntities() {
+		url = decodeEntities(url)
+	}
 	href := string(url)
 	loads := image && v.loadsImage(href)
 	labelVocab := v

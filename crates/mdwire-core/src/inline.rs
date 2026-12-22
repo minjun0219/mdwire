@@ -178,6 +178,19 @@ impl Inline {
         v.escape_char(c, out);
     }
 
+    /// Slack `mrkdwn` writes a quote as a line that starts with `&gt;`, so a literal `>` there (`\>`, `&gt;`)
+    /// would open the quote the author avoided. U+200B in front moves it off the line start. Not measured
+    /// in Slack.
+    ///
+    /// **줄 첫머리의 글자 `>` 는 인용이 아니다.** 슬랙 `mrkdwn` 은 인용을 `&gt;` 로 시작하는 줄로 적어서,
+    /// 글자로 쓴 `>`(`\>`, `&gt;`)를 그대로 내면 저자가 막은 인용이 열린다. U+200B 를 앞에 두어 줄
+    /// 첫머리에서 뗀다. 슬랙에서 재지는 않았다.
+    fn keep_off_line_start(&self, c: char, prev: Option<char>, out: &mut String, v: &Vocab) {
+        if c == '>' && v.is_mrkdwn() && prev.is_none_or(|p| p == '\n') {
+            out.push(ZERO_WIDTH_SPACE);
+        }
+    }
+
     /// 마커 글자 런을 본문 글자로 적는다. 글자마다 앞뒤를 따로 본다 — 런 안의 둘째 글자는 앞이 마커라
     /// 여는 자리일 수 있다(`MY__VAR` 의 둘째 `_`).
     fn text_run(&mut self, c: char, run: usize, prev: Option<char>, next: Option<char>, out: &mut String, v: &Vocab) {
@@ -324,12 +337,7 @@ impl Inline {
                 if let Some(&next) = line.get(i + 1) {
                     if next.is_ascii_punctuation() && v.is_mrkdwn() {
                         let prev = self.prev_char(line, i);
-                        // **줄 첫머리의 `\>` 는 인용이 아니다.** 슬랙은 인용을 `&gt;` 로 시작하는 줄로 적어서,
-                        // 그대로 내면 저자가 막은 인용이 다시 열린다. U+200B 를 앞에 두어 줄 첫머리에서 뗀다.
-                        // 슬랙에서 재지는 않았다.
-                        if next == '>' && prev.is_none_or(|p| p == '\n') {
-                            out.push(ZERO_WIDTH_SPACE);
-                        }
+                        self.keep_off_line_start(next, prev, out, v);
                         self.text_char_after(next, prev, line.get(i + 2).copied(), out, v);
                         self.prev = Some(next);
                         i += 2;
@@ -362,6 +370,25 @@ impl Inline {
                 });
                 i += run;
                 continue;
+            }
+
+            // An entity reference is one literal character. It never opens or closes markup: `&#42;` is an
+            // asterisk, not emphasis.
+            // 엔티티 참조는 글자 하나다. 구문이 되지 않는다 — `&#42;` 는 별표지 강조가 아니다.
+            if c == '&' && v.decodes_entities() {
+                if let Some((ch, len)) = entity(&line[i..]) {
+                    let prev = self.prev_char(line, i);
+                    self.keep_off_line_start(ch, prev, out, v);
+                    if ch == '`' && v.is_mrkdwn() {
+                        // Written as in a code span: a real backtick here could join a run and open code.
+                        // 코드 스팬 안처럼 쓴다. 진짜 백틱이면 옆 백틱과 런이 되어 코드를 열 수 있다.
+                        v.code_char(ch, out);
+                    } else {
+                        self.text_char_after(ch, prev, line.get(i + len).copied(), out, v);
+                    }
+                    i += len;
+                    continue;
+                }
             }
 
             if !matches!(c, '*' | '_' | '~') {
@@ -865,8 +892,22 @@ impl Inline {
             }
             // 오토링크의 텍스트는 인라인으로 다시 읽지 않는다 — 주소 안의 `_` 가
             // 기울임이 되면 안 된다.
+            // Slack hands `<url|text>` over with `&` already written as `&amp;`, so both halves are decoded.
+            // A bare `<url>` is a CommonMark autolink, where references are not read.
+            // 슬랙은 `<url|텍스트>` 를 `&` 가 이미 `&amp;` 인 채로 넘겨서 양쪽을 다 푼다. 텍스트 없는
+            // `<url>` 은 CommonMark 오토링크라 참조를 읽지 않는다.
             let mut href = String::with_capacity(url.len());
-            href.extend(url.iter());
+            let decoded: Vec<char>;
+            let label = if bare || !v.decodes_entities() {
+                href.extend(url.iter());
+                label
+            } else {
+                push_decoded(url, &mut href);
+                let mut plain = String::with_capacity(label.len());
+                push_decoded(label, &mut plain);
+                decoded = plain.chars().collect();
+                &decoded
+            };
             let mut text = std::mem::take(&mut self.scratch);
             text.clear();
             // 텍스트 없는 `<url>` 의 라벨은 주소 그대로다 — 본문 이스케이프(GitHub 의 `\~`)을 하면
@@ -1012,8 +1053,14 @@ impl Inline {
     fn render_target(&mut self, text: &[char], url: &[char], out: &mut String, v: &Vocab, image: bool) {
         let mut scratch = std::mem::take(&mut self.scratch);
         scratch.clear();
+        // Decoded before the scheme is checked, so `javascript&#58;` cannot slip past the allowlist.
+        // 스킴을 보기 전에 푼다 — `javascript&#58;` 가 허용 목록을 빠져나가지 못하게.
         let mut href = String::with_capacity(url.len());
-        href.extend(url.iter());
+        if v.decodes_entities() {
+            push_decoded(url, &mut href);
+        } else {
+            href.extend(url.iter());
+        }
         let loads = image && v.loads_image(&href);
         // <img>의 alt는 HTML 본문이 아니라 글자다. 링크로 내리는 이미지의 라벨은 서식을 유지한다.
         let plain;
@@ -1281,6 +1328,85 @@ fn wikilink_len(s: &[char]) -> Result<usize, usize> {
         }
     }
     Err(s.len())
+}
+
+/// The named references that are decoded. The full HTML list has 2,125 names (about 20 KB in every build);
+/// these are the ones a model writes to avoid `<` `>` `&` or quotes. Any other name stays as written.
+///
+/// 푸는 이름. HTML 전체 목록은 2,125개(빌드마다 약 20KB)라, 모델이 `<` `>` `&` 와 따옴표를 피하려고 쓰는
+/// 것만 둔다. 나머지 이름은 쓴 그대로 남는다.
+const ENTITIES: [(&str, char); 6] =
+    [("&lt;", '<'), ("&gt;", '>'), ("&amp;", '&'), ("&quot;", '"'), ("&apos;", '\''), ("&nbsp;", '\u{A0}')];
+
+/// Longest reference [`entity`] reads: `&#1114111;`, `&#x10FFFF;`.
+/// [`entity`] 가 읽는 가장 긴 참조 — `&#1114111;`, `&#x10FFFF;`.
+const ENTITY_MAX: usize = 10;
+
+/// The entity reference `s` starts with, as (character, length). Numeric references follow CommonMark: up to 7
+/// decimal or 6 hex digits. Control characters are left as written, because a decoded line break would split
+/// a block that is already laid out.
+///
+/// `s` 첫머리의 엔티티 참조 — (글자, 길이). 숫자 참조는 CommonMark 를 따라 십진수 7자리, 십육진수 6자리까지다.
+/// 제어 문자는 쓴 그대로 둔다 — 줄바꿈을 풀면 이미 배치한 블록이 갈린다.
+fn entity(s: &[char]) -> Option<(char, usize)> {
+    if s.get(1) != Some(&'#') {
+        return ENTITIES.iter().find(|(name, _)| starts_with(s, name)).map(|&(name, c)| (c, name.len()));
+    }
+    let (from, radix, max) = if matches!(s.get(2), Some('x' | 'X')) { (3, 16, 6) } else { (2, 10, 7) };
+    let mut n = 0;
+    let mut i = from;
+    while let Some(d) = s.get(i).and_then(|c| c.to_digit(radix)) {
+        if i == from + max {
+            return None;
+        }
+        n = n * radix + d;
+        i += 1;
+    }
+    if i == from || s.get(i) != Some(&';') {
+        return None;
+    }
+    char::from_u32(n).filter(|c| !c.is_control()).map(|c| (c, i + 1))
+}
+
+/// Where a reference that may still be arriving starts, if `s` ends inside one. Streaming holds from there
+/// (`safe_cut`): at most 9 characters, and `a & b` or `AT&T` is released on the next character.
+///
+/// `s` 가 아직 오고 있는 참조 안에서 끝나면 그 참조의 시작 자리다. 스트리밍이 거기서부터 붙든다(`safe_cut`)
+/// — 많아야 아홉 글자고, `a & b` · `AT&T` 는 다음 글자에서 풀린다.
+pub(crate) fn entity_tail(s: &[char]) -> Option<usize> {
+    let from = s.len().saturating_sub(ENTITY_MAX - 1);
+    let at = from + s[from..].iter().rposition(|&c| c == '&')?;
+    let t = &s[at..];
+    let open = if t.get(1) == Some(&'#') {
+        let hex = matches!(t.get(2), Some('x' | 'X'));
+        let (digits, radix, max) = if hex { (&t[3..], 16, 6) } else { (&t[2..], 10, 7) };
+        digits.len() <= max && digits.iter().all(|c| c.is_digit(radix))
+    } else {
+        ENTITIES.iter().any(|(name, _)| t.len() < name.len() && t.iter().zip(name.chars()).all(|(a, b)| *a == b))
+    };
+    open.then_some(at)
+}
+
+/// Where the reference `s` ends with starts, if it ends right after one.
+/// `s` 가 참조 하나로 끝나면 그 시작 자리.
+pub(crate) fn closed_entity_tail(s: &[char]) -> Option<usize> {
+    if s.last() != Some(&';') {
+        return None;
+    }
+    let from = s.len().saturating_sub(ENTITY_MAX);
+    let at = from + s[from..].iter().rposition(|&c| c == '&')?;
+    entity(&s[at..]).filter(|&(_, len)| at + len == s.len()).map(|_| at)
+}
+
+/// Appends `s` with its entity references decoded once.
+/// `s` 의 엔티티 참조를 한 번 풀어 붙인다.
+fn push_decoded(s: &[char], out: &mut String) {
+    let mut i = 0;
+    while i < s.len() {
+        let (c, len) = if s[i] == '&' { entity(&s[i..]).unwrap_or(('&', 1)) } else { (s[i], 1) };
+        out.push(c);
+        i += len;
+    }
 }
 
 fn starts_with(chars: &[char], s: &str) -> bool {

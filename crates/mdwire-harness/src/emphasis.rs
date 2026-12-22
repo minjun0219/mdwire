@@ -359,6 +359,16 @@ fn scan_block(block: &str, mode: Mode, scan: &mut Scan) {
             continue;
         }
 
+        // An entity reference is one literal character, never a marker.
+        // 엔티티 참조는 글자 하나다. 마커가 되지 않는다.
+        if c == '&' {
+            if let Some((decoded, end)) = parse_reference(&ch, i) {
+                push_char(&mut stack, &mut root, decoded);
+                i = end;
+                continue;
+            }
+        }
+
         if !matches!(c, '*' | '_' | '~') {
             push_char(&mut stack, &mut root, c);
             i += 1;
@@ -795,6 +805,22 @@ pub(crate) fn parse_tag(ch: &[char], at: usize) -> Option<(String, bool, usize)>
         return None;
     }
     Some((name, closing, i + 1))
+}
+
+/// The entity reference Markdown text has at `at`, as (character, end). Wider than [`parse_entity`], which reads
+/// what an HTML channel accepts: `&nbsp;` in Telegram output is a fault, but in Markdown input it is a space.
+/// Written apart from the core so a mistake there shows up here.
+///
+/// 마크다운 글의 `at` 에 있는 엔티티 참조 — (글자, 끝). HTML 채널이 받는 것을 읽는 [`parse_entity`] 보다 넓다
+/// — 텔레그램 출력의 `&nbsp;` 는 고장이지만 마크다운 입력에서는 공백이다. 코어의 실수가 여기서 드러나도록
+/// 따로 적는다.
+pub(crate) fn parse_reference(ch: &[char], at: usize) -> Option<(char, usize)> {
+    for (name, c) in [("&apos;", '\''), ("&nbsp;", '\u{a0}')] {
+        if ch[at..].iter().take(name.len()).copied().eq(name.chars()) {
+            return Some((c, at + name.len()));
+        }
+    }
+    parse_entity(ch, at).filter(|(c, _)| !c.is_control())
 }
 
 pub(crate) fn parse_entity(ch: &[char], at: usize) -> Option<(char, usize)> {
