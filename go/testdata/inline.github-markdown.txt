@@ -108,3 +108,11 @@ b**
 [A&amp;B](https://a.test/?a=1&amp;b=2) [A&amp;B](https://a.test/?a=1&amp;b=2) <https://a.test/?a=1&amp;b=2> [x](javascript&#58;alert)
 ----
 \&copy; \&lt;b\&gt; AT\&T
+----
+[y](https://a.test/A_(B)_and_C_(D)) ![y](https://a.test/b_(c)) (참고: [y](https://a.test/b_(c_(d)))) [y](https://a.test/b)
+----
+[y](https://a.test/b_\(c\)) [y](https://a.test/b\)c) [y](https://a.test/b\\(c)) [y](C:\dir\) 끝
+----
+[y](https://a.test/b_(c) 뒤 (괄호) [y](https://a.test/b_(c)를 보면 (참고) [x](javascript:alert(1)) [x](javascript:alert\(1\))
+----
+[y](u(((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))) [y](u((((((((((((((((((((((((((((((((()))))))))))))))))))))))))))))))))) [y](u(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)) 끝

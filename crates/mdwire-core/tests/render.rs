@@ -1341,9 +1341,12 @@ fn resumed_hold_scans_agree_with_batch() {
         "<!-- 안 닫힌 주석 [x](y) 끝까지",
         "[안 닫힌 링크 <!-- 주석 --> 끝까지",
         "**굵게 [링크](u) <!--c--> 끝**",
+        "앞 [y](https://a.test/A_(B_(C))_d) 뒤 [z](u_(1) 그리고 (끝)",
+        "[a](b\\(c\\)) [d](e\\) [f](g_(h)를 [i](j k) (l) [m](n\\\\(o))",
+        "[a](x_(1 그리고 [b](https://b.test) 끝) ((",
     ];
     for input in inputs {
-        for channel in [Channel::TelegramHtml, Channel::SlackMarkdown] {
+        for channel in [Channel::TelegramHtml, Channel::SlackMarkdown, Channel::SlackMrkdwn] {
             let batch = render(input, channel).join("");
             let chars: Vec<char> = input.chars().collect();
             for size in 1..=chars.len() {
@@ -1908,6 +1911,110 @@ fn entity_references_in_links() {
     // CommonMark 는 텍스트 없는 오토링크에서 참조를 읽지 않는다.
     assert_eq!(one("<https://a.test/?a=1&amp;b=2>", Channel::Plain), "https://a.test/?a=1&amp;b=2");
     assert_eq!(one("[x](javascript&#58;alert(1))", Channel::Html), one("[x](javascript:alert(1))", Channel::Html));
+}
+
+/// Parentheses that balance before the next space are part of the address, as in CommonMark. Without that a
+/// Wikipedia link opens another page, and the rest of the address is read as Markdown.
+/// 다음 공백 전에 짝이 맞는 괄호는 주소의 일부다 — CommonMark 와 같다. 아니면 위키백과 링크가 다른 페이지로 가고,
+/// 잘린 나머지는 마크다운으로 읽힌다.
+#[test]
+fn balanced_parens_belong_to_the_link_address() {
+    let link = |url: &str| format!("<a href=\"{url}\">y</a>");
+    for url in ["https://a.test/b_(c)", "https://a.test/A_(B_(C))", "https://a.test/A_(B)_and_C_(D)", "https://a.test/(a)/(b)?c=(1)"] {
+        assert_eq!(tg(&format!("[y]({url}) 끝")), format!("{} 끝", link(url)));
+        assert_eq!(tg(&format!("![y]({url})")), link(url));
+        assert_eq!(tg(&format!("(참고: [y]({url}))")), format!("(참고: {})", link(url)));
+        assert_eq!(tg(&format!("[y]({url})[y]({url})")), link(url).repeat(2));
+        for channel in [Channel::SlackMarkdown, Channel::GithubMarkdown, Channel::NotionMarkdown, Channel::ObsidianMarkdown] {
+            let s = format!("[y]({url}) 끝");
+            assert_eq!(one(&s, channel), s, "{channel:?}");
+        }
+    }
+    assert_eq!(tg("(참고: [y](https://a.test/b))"), "(참고: <a href=\"https://a.test/b\">y</a>)");
+}
+
+/// `\(` and `\)` do not count. Channels that read Markdown again get the backslash, the others get the address.
+/// `\(` 와 `\)` 는 세지 않는다. 마크다운을 다시 읽는 채널에는 역슬래시째, 나머지에는 주소만 간다.
+#[test]
+fn escaped_parens_in_a_link_address() {
+    assert_eq!(tg("[y](https://a.test/b_\\(c\\)) 끝"), "<a href=\"https://a.test/b_(c)\">y</a> 끝");
+    assert_eq!(tg("[y](https://a.test/b\\)c) 끝"), "<a href=\"https://a.test/b)c\">y</a> 끝");
+    assert_eq!(tg("[y](https://a.test/b\\\\(c)) 끝"), "<a href=\"https://a.test/b\\\\(c)\">y</a> 끝");
+    assert_eq!(one("[y](https://a.test/b_\\(c\\)) 끝", Channel::GithubMarkdown), "[y](https://a.test/b_\\(c\\)) 끝");
+}
+
+/// Without a balancing `)` before the space the address ends at the first `)`, so what was a link stays one and
+/// the text after it is not swallowed.
+/// 공백 전에 짝이 맞는 `)` 가 없으면 첫 `)` 에서 끝난다 — 링크였던 것은 링크로 남고, 뒤의 글을 삼키지 않는다.
+#[test]
+fn unbalanced_parens_end_the_address_at_the_first_close() {
+    let a = "<a href=\"https://a.test/b_(c\">y</a>";
+    assert_eq!(tg("[y](https://a.test/b_(c) 뒤 글 (괄호) 더"), format!("{a} 뒤 글 (괄호) 더"));
+    assert_eq!(tg("[y](https://a.test/b_(c)를 보면 (참고)"), format!("{a}를 보면 (참고)"));
+    assert_eq!(tg("[y](https://a.test/b_(c)"), a);
+    assert_eq!(tg("[y](C:\\dir\\) 끝"), "<a href=\"C:\\dir\\\">y</a> 끝");
+}
+
+/// Pairs nest up to 32 deep; deeper ones count as unbalanced. A long word of cut links stays linear while
+/// streaming, and streaming agrees with the whole document.
+/// 짝은 32겹까지 센다. 더 깊으면 짝이 안 맞는 것이다. 잘린 링크가 이어진 긴 낱말도 스트리밍이 선형이고, 완성본과
+/// 같다.
+#[test]
+fn deep_and_repeated_parens_in_addresses() {
+    let nested = |n: usize| format!("{}{}", "(".repeat(n), ")".repeat(n));
+    assert_eq!(tg(&format!("[y](u{}) 끝", nested(32))), format!("<a href=\"u{}\">y</a> 끝", nested(32)));
+    assert_eq!(tg(&format!("[y](u{}) 끝", nested(33))), format!("<a href=\"u{}\">y</a>{} 끝", "(".repeat(33), ")".repeat(33)));
+    let flat = "(a)".repeat(100);
+    assert_eq!(tg(&format!("[y](u{flat})")), format!("<a href=\"u{flat}\">y</a>"));
+
+    // Streaming does not split, so the whole document is rendered without a limit too.
+    // 스트리밍은 나누지 않으니 완성본도 한도 없이 낸다.
+    let whole = mdwire::Options { limit: Some(usize::MAX), ..Default::default() };
+    for (piece, n) in [("[a](x_(1)", 60), ("[a](x_(1)", 20_000), ("[a](((", 20_000), ("(", 33), ("[a](\\)(", 40)] {
+        for tail in [" 끝", ") 끝", ")) [b](c_(d)) 끝"] {
+            let s = format!("{}{tail}", piece.repeat(n));
+            let want = mdwire::render_with(&s, Channel::Plain, whole.clone()).parts.join("");
+            for size in [1, 7, s.len()] {
+                let mut st = Streamer::new(Channel::Plain);
+                let mut got = String::new();
+                for chunk in s.chars().collect::<Vec<_>>().chunks(size) {
+                    st.push_into(&chunk.iter().collect::<String>(), &mut got);
+                }
+                st.finish_into(&mut got);
+                assert!(got == want, "{piece:?} x {n} {tail:?} · 조각 {size}");
+            }
+        }
+    }
+}
+
+/// A blocked scheme stays text however its parentheses are written.
+/// 막힌 스킴은 괄호를 어떻게 쓰든 글자로 남는다.
+#[test]
+fn a_blocked_scheme_with_parens_stays_text() {
+    for s in ["[x](javascript:alert(1))", "[x](javascript:alert\\(1\\))", "[x](javascript&#58;alert(1))", "![x](javascript:alert(1))"] {
+        assert_eq!(one(s, Channel::Html), "<p>x (javascript:alert(1))</p>", "{s}");
+    }
+    assert_eq!(one("[x](javascript:alert(1)//(", Channel::Html), "<p>x (javascript:alert(1)//(</p>");
+    assert_eq!(one("[x](https://a.test/(\"onclick=alert(1))\")", Channel::Html).matches("onclick=").count(), 1);
+    assert!(!one("[x](https://a.test/(\"onclick=alert(1)))", Channel::Html).contains("\"onclick"));
+}
+
+/// Streaming waits only as long as the address can still change: a plain address goes out at its `)`, one with
+/// parentheses at the balancing `)` or the next space.
+/// 스트리밍은 주소가 아직 바뀔 수 있는 동안만 기다린다 — 괄호 없는 주소는 `)` 에서, 괄호 든 주소는 짝이 맞는 `)`
+/// 나 다음 공백에서 나간다.
+#[test]
+fn streaming_waits_for_balanced_parens_only() {
+    let out = |s: &str| {
+        let mut st = Streamer::new(Channel::TelegramHtml);
+        let mut got = String::new();
+        st.push_into(s, &mut got);
+        got
+    };
+    assert_eq!(out("[y](https://a.test/b)"), "<a href=\"https://a.test/b\">y</a>");
+    assert_eq!(out("[y](https://a.test/b_(c)"), "");
+    assert_eq!(out("[y](https://a.test/b_(c))"), "<a href=\"https://a.test/b_(c)\">y</a>");
+    assert_eq!(out("[y](https://a.test/b_(c) "), "<a href=\"https://a.test/b_(c\">y</a>");
 }
 
 /// Markdown channels keep `\&`; without the backslash their renderer turns `&copy;` into `©`.

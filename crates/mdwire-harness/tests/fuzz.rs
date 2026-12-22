@@ -39,6 +39,9 @@ const PIECES: &[&str] = &[
     "[x](javascript:alert(1))", "[m](MAILTO:a@b.c)", "<span onclick=\"x\">", "</span>", "<SUB>", "```x\" y=\"z\n", "4***-****-003*",
     // 한국어 조사 앞 강조 — 닫는 쪽 · 여는 쪽이 막힌 모양, 겹친 강조, 수식, 낫표.
     "**설정(config)**을", "값**(합계)**를", "***중요(필수)***를", "x**(y)**z", "2**(n-1)", "「", "」", "**「캐시」**가",
+    // Addresses with parentheses: balanced, escaped, and cut short.
+    // 괄호가 든 주소 — 짝이 맞는 것, 막은 것, 덜 온 것.
+    "[w](https://a.com/A_(B))", "[w](https://a.com/A_(B)_c_(D))", "[u](https://a.com/u_(v)", "[e](https://a.com/\\(b\\))", "\\(", "\\)", "\\\\",
     // Entity references, whole and cut short.
     // 엔티티 참조 — 온전한 것과 덜 온 것.
     "&lt;", "&gt;", "&amp;", "&nbsp;", "&#42;", "&#x5F;", "&#126;", "&#96;", "&copy;", "&l", "&#", "&#x", ";", "[q](https://a.com/?a=1&amp;b=2)",

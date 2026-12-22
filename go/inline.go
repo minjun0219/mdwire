@@ -1094,12 +1094,35 @@ func (in *inline) renderImage(alt, url []rune, out *[]byte, v vocab) {
 	in.renderTarget(alt, url, out, v, true)
 }
 
+// unescapeParens drops the backslash of `\(` and `\)` in a link address, for channels that do not read Markdown
+// again. A `\\` pair is kept as it is, so its second half does not escape what follows. url itself is returned
+// when there is no backslash.
+//
+// unescapeParens 는 링크 주소에서 `\(` 와 `\)` 의 역슬래시를 뗀다 — 마크다운을 다시 읽지 않는 채널용이다. `\\` 는
+// 둘 다 그대로 둔다 — 뒤쪽 것이 다음 글자를 막는 것으로 읽히지 않게. 역슬래시가 없으면 url 을 그대로 돌려준다.
+func unescapeParens(url []rune) []rune {
+	if indexRune(url, '\\') < 0 {
+		return url
+	}
+	out := make([]rune, 0, len(url))
+	for i := 0; i < len(url); i++ {
+		if url[i] == '\\' && i+1 < len(url) {
+			i++
+			if url[i] != '(' && url[i] != ')' {
+				out = append(out, '\\')
+			}
+		}
+		out = append(out, url[i])
+	}
+	return out
+}
+
 func (in *inline) renderTarget(text, url []rune, out *[]byte, v vocab, image bool) {
 	scratch := in.scratch[:0]
 	// Decoded before the scheme is checked, so `javascript&#58;` cannot slip past the allowlist.
 	// 스킴을 보기 전에 푼다 — `javascript&#58;` 가 허용 목록을 빠져나가지 못하게.
 	if v.decodesEntities() {
-		url = decodeEntities(url)
+		url = decodeEntities(unescapeParens(url))
 	}
 	href := string(url)
 	loads := image && v.loadsImage(href)
@@ -1143,28 +1166,76 @@ func (in *inline) renderTarget(text, url []rune, out *[]byte, v vocab, image boo
 
 const maxTargetDepth uint8 = 32
 
+// maxAddressDepth is how deep parentheses may nest in an address. Past this they count as unbalanced. Streaming
+// reads an unbalanced word again for every link in it, and each of those links is one level deeper, so without
+// a limit a long word of cut links takes O(n²).
+//
+// maxAddressDepth 는 주소 안의 괄호가 겹칠 수 있는 깊이다. 이보다 깊으면 짝이 안 맞는 것으로 친다. 스트리밍은
+// 짝이 안 맞는 낱말을 그 안의 링크마다 다시 읽는데, 뒤의 링크일수록 한 겹씩 깊어진다. 한도가 없으면 잘린 링크가
+// 이어진 긴 낱말에서 O(n²)이 된다.
+const maxAddressDepth = 32
+
 type linkBounds struct{ bracket, paren int }
 
-// 대괄호 짝과 주소 끝을 역순 한 번으로 links 에 색인한다. 짝 없는 `[`마다 다시 훑지 않는다.
-// `]`의 bracket으로 다음 `]`를 이어 별도 스택 없이 짝을 맞춘다.
+// indexLinks records the bracket pairs and the end of the address after each one in links, in a single backward
+// pass. It does not scan again for every unpaired `[`. The bracket field of each `]` links to the next `]`, so
+// brackets are paired without a separate stack.
+//
+// The address ends at the `)` that balances its parentheses before the next space, as in CommonMark
+// (`/A_(B)`). If there is none, it ends at the first `)`, so a link with a missing `)` stays a link. `\(` and
+// `\)` are not counted when balancing, but that first `)` may be an escaped one. addressScan follows
+// the same rule while streaming.
+//
+// indexLinks 는 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 links 에 색인한다. 짝 없는 `[` 마다 다시 훑지 않는다.
+// `]` 의 bracket 으로 다음 `]` 를 이어 별도 스택 없이 짝을 맞춘다.
+//
+// 주소는 다음 공백 전에 괄호 짝이 맞는 `)` 에서 끝난다 — CommonMark 와 같다(`/A_(B)`). 그런 `)` 가 없으면 첫
+// `)` 에서 끝나서, `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도
+// 있다. 스트리밍 중에는 addressScan 이 같은 규칙을 따른다.
 func indexLinks(line []rune, links []linkBounds) []linkBounds {
 	missing := len(line)
 	links = slices.Grow(links[:0], len(line))[:len(line)]
-	closeAt, paren := missing, missing
+	closeAt := missing
+	// first is the first `)` to the right. open is the nearest unmatched `)` of this word, and the slot of each
+	// `)` holds the one after it and how deep the pairs inside it nest, so no separate stack is needed. The slot
+	// of `(` holds the address end.
+	// first 는 오른쪽의 첫 `)` 다. open 은 이 낱말에서 가장 가까운 짝 없는 `)` 고, `)` 자리마다 그다음 것과 그
+	// 안의 짝이 몇 겹인지 적어 두어 별도 스택이 없다. `(` 자리에는 주소의 끝을 적는다.
+	first, open := missing, missing
 	for i := len(line) - 1; i >= 0; i-- {
 		links[i] = linkBounds{missing, missing}
 		switch line[i] {
+		case ' ', '\t', '\n':
+			open = missing
 		case ')':
-			paren = i
+			first = i
+			if !escapedAt(line, i) {
+				links[i] = linkBounds{open, 0}
+				open = i
+			}
+		case '(':
+			links[i].paren = first
+			if open < missing {
+				if links[open].paren <= maxAddressDepth {
+					links[i].paren = open
+				}
+				if !escapedAt(line, i) {
+					depth := links[open].paren + 1
+					open = links[open].bracket
+					if open < missing {
+						links[open].paren = max(links[open].paren, depth)
+					}
+				}
+			}
 		case ']':
-			links[i] = linkBounds{closeAt, paren}
+			links[i].bracket = closeAt
 			closeAt = i
 		case '[':
 			if closeAt < missing {
 				end := closeAt
 				closeAt = links[end].bracket
-				if end+1 < len(line) && line[end+1] == '(' && links[end].paren < missing {
-					links[i] = linkBounds{end, links[end].paren}
+				if end+1 < len(line) && line[end+1] == '(' && links[end+1].paren < missing {
+					links[i] = linkBounds{end, links[end+1].paren}
 				}
 			}
 		}

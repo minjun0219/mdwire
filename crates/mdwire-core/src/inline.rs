@@ -18,6 +18,7 @@
 //! ([`Inline::safe_len`]). 여는 마크업은 짝이 맞는 순간 그 자리에 끼워 넣는다.
 //! 그래서 조각 경계에 걸린 강조가 반쪽으로 나가는 일이 없다.
 
+use crate::block::escaped;
 use crate::vocab::{Emph, Vocab, INLINE_TAGS};
 use crate::Repairs;
 
@@ -1057,7 +1058,7 @@ impl Inline {
         // 스킴을 보기 전에 푼다 — `javascript&#58;` 가 허용 목록을 빠져나가지 못하게.
         let mut href = String::with_capacity(url.len());
         if v.decodes_entities() {
-            push_decoded(url, &mut href);
+            push_address(url, &mut href);
         } else {
             href.extend(url.iter());
         }
@@ -1281,27 +1282,72 @@ fn insert_marker(
 
 const MAX_TARGET_DEPTH: u8 = 32;
 
-/// 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 찾아 `links`에 채운다. 짝 없는 `[`마다 줄
-/// 끝까지 다시 훑으면 `[[[[…`에서 O(n²)이 된다. `]` 자리의 첫 값으로 다음 `]`를 이어 별도
-/// 스택도 피한다.
+/// How deep parentheses may nest in an address. Past this they count as unbalanced. Streaming reads an unbalanced
+/// word again for every link in it, and each of those links is one level deeper, so without a limit a long word
+/// of cut links takes O(n²).
+///
+/// 주소 안의 괄호가 겹칠 수 있는 깊이. 이보다 깊으면 짝이 안 맞는 것으로 친다. 스트리밍은 짝이 안 맞는 낱말을
+/// 그 안의 링크마다 다시 읽는데, 뒤의 링크일수록 한 겹씩 깊어진다. 한도가 없으면 잘린 링크가 이어진 긴
+/// 낱말에서 O(n²)이 된다.
+pub(crate) const MAX_ADDRESS_DEPTH: usize = 32;
+
+/// Finds the bracket pairs and the end of the address after each one in a single backward pass, and fills `links`.
+/// Scanning to the end of the line again for every unpaired `[` takes O(n²) on `[[[[…`. The first value in the
+/// slot of each `]` links to the next `]`, so no separate stack is needed.
+///
+/// The address ends at the `)` that balances its parentheses before the next space, as in CommonMark
+/// (`/A_(B)`). If there is none, it ends at the first `)`, so a link with a missing `)` stays a link. `\(` and
+/// `\)` are not counted when balancing, but that first `)` may be an escaped one. `block.rs` `AddressScan` follows
+/// the same rule while streaming.
+///
+/// 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 찾아 `links` 에 채운다. 짝 없는 `[` 마다 줄 끝까지 다시 훑으면
+/// `[[[[…` 에서 O(n²)이 된다. `]` 자리의 첫 값으로 다음 `]` 를 이어 별도 스택도 피한다.
+///
+/// 주소는 다음 공백 전에 괄호 짝이 맞는 `)` 에서 끝난다 — CommonMark 와 같다(`/A_(B)`). 그런 `)` 가 없으면 첫
+/// `)` 에서 끝나서, `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도
+/// 있다. 스트리밍 중에는 `block.rs` 의 `AddressScan` 이 같은 규칙을 따른다.
 fn index_links(line: &[char], links: &mut Vec<(usize, usize)>) {
     let missing = line.len();
     links.clear();
     links.resize(line.len(), (missing, missing));
     let mut close = missing;
-    let mut paren = missing;
+    // `first` is the first `)` to the right. `open` is the nearest unmatched `)` of this word, and the slot of
+    // each `)` holds the one after it and how deep the pairs inside it nest, so no separate stack is needed.
+    // The slot of `(` holds the address end.
+    // `first` 는 오른쪽의 첫 `)` 다. `open` 은 이 낱말에서 가장 가까운 짝 없는 `)` 고, `)` 자리마다 그다음 것과
+    // 그 안의 짝이 몇 겹인지 적어 두어 별도 스택이 없다. `(` 자리에는 주소의 끝을 적는다.
+    let mut first = missing;
+    let mut open = missing;
     for i in (0..line.len()).rev() {
         match line[i] {
-            ')' => paren = i,
+            ' ' | '\t' | '\n' => open = missing,
+            ')' => {
+                first = i;
+                if !escaped(line, i) {
+                    links[i] = (open, 0);
+                    open = i;
+                }
+            }
+            '(' => {
+                let balanced = open < missing && links[open].1 <= MAX_ADDRESS_DEPTH;
+                links[i].1 = if balanced { open } else { first };
+                if open < missing && !escaped(line, i) {
+                    let depth = links[open].1 + 1;
+                    open = links[open].0;
+                    if open < missing {
+                        links[open].1 = links[open].1.max(depth);
+                    }
+                }
+            }
             ']' => {
-                links[i] = (close, paren);
+                links[i].0 = close;
                 close = i;
             }
             '[' if close < missing => {
                 let end = close;
                 close = links[end].0;
-                if line.get(end + 1) == Some(&'(') && links[end].1 < missing {
-                    links[i] = (end, links[end].1);
+                if line.get(end + 1) == Some(&'(') && links[end + 1].1 < missing {
+                    links[i] = (end, links[end + 1].1);
                 }
             }
             _ => {}
@@ -1407,6 +1453,28 @@ fn push_decoded(s: &[char], out: &mut String) {
         out.push(c);
         i += len;
     }
+}
+
+/// Appends a link address for a channel that does not read Markdown again: references are decoded, and `\(` and
+/// `\)` lose the backslash. A `\\` pair is copied as it is, so its second half does not escape what follows.
+///
+/// 마크다운을 다시 읽지 않는 채널에 링크 주소를 붙인다. 참조를 풀고, `\(` 와 `\)` 의 역슬래시를 뗀다. `\\` 는
+/// 둘 다 그대로 옮긴다 — 뒤쪽 것이 다음 글자를 막는 것으로 읽히지 않게.
+fn push_address(url: &[char], out: &mut String) {
+    let mut from = 0;
+    let mut i = 0;
+    while i + 1 < url.len() {
+        if url[i] != '\\' {
+            i += 1;
+            continue;
+        }
+        if matches!(url[i + 1], '(' | ')') {
+            push_decoded(&url[from..i], out);
+            from = i + 1;
+        }
+        i += 2;
+    }
+    push_decoded(&url[from..], out);
 }
 
 fn starts_with(chars: &[char], s: &str) -> bool {

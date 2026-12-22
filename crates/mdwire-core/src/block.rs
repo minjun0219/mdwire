@@ -19,7 +19,7 @@
 //!
 //! 나머지는 전부 흘려보낸다.
 
-use crate::inline::{closed_entity_tail, entity_tail, is_known_tag, known_tag_prefix, Inline};
+use crate::inline::{closed_entity_tail, entity_tail, is_known_tag, known_tag_prefix, Inline, MAX_ADDRESS_DEPTH};
 use crate::sink::Sink;
 use crate::vocab::{Emph, Vocab};
 use crate::width::str_width;
@@ -968,7 +968,7 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo, v: &Vocab) -> usize {
 }
 
 /// `p[i]` 앞에 역슬래시가 홀수 개 붙었나 — 그러면 `p[i]` 는 이스케이프된 글자다.
-fn escaped(p: &[char], i: usize) -> bool {
+pub(crate) fn escaped(p: &[char], i: usize) -> bool {
     p[..i].iter().rev().take_while(|&&c| c == '\\').count() % 2 == 1
 }
 
@@ -1087,8 +1087,71 @@ enum LinkScan {
     Bracket { j: usize, depth: usize },
     /// `]` 는 찾았고 다음 글자를 기다린다.
     Closed { at: usize },
-    /// `](` 뒤에서 `)` 를 찾는 중.
-    Paren { j: usize },
+    /// Looking for the end of the address after `](`.
+    /// `](` 뒤에서 주소의 끝을 찾는 중.
+    Address(AddressScan),
+}
+
+/// How far the address after `](` has been read. The rule is the one in `inline.rs` `index_links`: the `)` that
+/// balances the parentheses before the next space, or else the first `)`. Only an address with a parenthesis in
+/// it waits for more than its first `)`, and never past the next space.
+///
+/// `](` 뒤의 주소를 어디까지 읽었나. 규칙은 `inline.rs` 의 `index_links` 와 같다 — 다음 공백 전에 괄호 짝이 맞는
+/// `)`, 없으면 첫 `)` 다. 첫 `)` 보다 더 기다리는 것은 괄호가 든 주소뿐이고, 다음 공백을 넘기지 않는다.
+#[derive(Clone, Copy)]
+struct AddressScan {
+    j: usize,
+    depth: usize,
+    /// The first `)`, or `None` if none was seen.
+    /// 처음 나온 `)`. 아직 없으면 `None`.
+    first: Option<usize>,
+    /// The character before `j` is a backslash that escapes the one at `j`.
+    /// `j` 앞이 `j` 의 글자를 막는 역슬래시인가.
+    escaped: bool,
+    /// A space or the depth limit was passed, so the next `)` ends the address.
+    /// 공백이나 깊이 한도를 지났다 — 이제 다음 `)` 가 주소의 끝이다.
+    unbalanced: bool,
+}
+
+impl AddressScan {
+    fn new(j: usize) -> Self {
+        Self { j, depth: 0, first: None, escaped: false, unbalanced: false }
+    }
+
+    /// Reads on in `p` and returns where the `)` is, or where to resume.
+    /// `p` 를 이어 읽어 `)` 의 자리를 돌려준다. 못 정하면 이을 자리다.
+    fn run(mut self, p: &[char]) -> Result<usize, Self> {
+        while let Some(&c) = p.get(self.j) {
+            match c {
+                ' ' | '\t' | '\n' => {
+                    if let Some(first) = self.first {
+                        return Ok(first);
+                    }
+                    self.unbalanced = true;
+                }
+                ')' if self.unbalanced || (self.depth == 0 && !self.escaped) => return Ok(self.j),
+                ')' => {
+                    self.first = self.first.or(Some(self.j));
+                    if !self.escaped {
+                        self.depth -= 1;
+                    }
+                }
+                '(' if !self.escaped && !self.unbalanced => {
+                    self.depth += 1;
+                    if self.depth > MAX_ADDRESS_DEPTH {
+                        if let Some(first) = self.first {
+                            return Ok(first);
+                        }
+                        self.unbalanced = true;
+                    }
+                }
+                _ => {}
+            }
+            self.escaped = c == '\\' && !self.escaped;
+            self.j += 1;
+        }
+        Err(self)
+    }
 }
 
 /// `[` 로 시작하는 조각이 링크로 끝나는 자리(`)` 다음). 링크가 아니면(`]` 뒤가 `(` 가 아니면)
@@ -1112,14 +1175,11 @@ fn link_end_from(p: &[char], mut scan: LinkScan) -> Result<usize, LinkScan> {
             }
             LinkScan::Closed { at } => match p.get(at + 1) {
                 None => return Err(LinkScan::Closed { at }),
-                Some('(') => LinkScan::Paren { j: at + 2 },
+                Some('(') => LinkScan::Address(AddressScan::new(at + 2)),
                 Some(_) => return Ok(at + 1),
             },
-            LinkScan::Paren { j } => {
-                return match p[j.min(p.len())..].iter().position(|&c| c == ')') {
-                    Some(c) => Ok(j + c + 1),
-                    None => Err(LinkScan::Paren { j: p.len() }),
-                };
+            LinkScan::Address(scan) => {
+                return scan.run(p).map(|close| close + 1).map_err(LinkScan::Address);
             }
         }
     }
