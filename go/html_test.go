@@ -202,7 +202,7 @@ func TestLoadedImageAltIsPlainText(t *testing.T) {
 	for _, c := range [][2]string{
 		{"![**cat**](https://e.test/p.png)", "cat"},
 		{"![a & <b>bold</b> \"q\" `x<y>`](https://e.test/p.png)", "a &amp; bold &quot;q&quot; x&lt;y&gt;"},
-		{"![&lt;](https://e.test/p.png)", "&amp;lt;"},
+		{"![&lt;](https://e.test/p.png)", "&lt;"},
 		{"![<script>cat</script>](https://e.test/p.png)", "&lt;script&gt;cat&lt;/script&gt;"},
 	} {
 		want := `<p><img src="https://e.test/p.png" alt="` + c[1] + `"></p>`

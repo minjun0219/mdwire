@@ -257,7 +257,7 @@ func (e *engine) progress(eol bool, s sink) {
 	if eol {
 		cut = trimEnd(e.pending)
 	} else {
-		cut = safeCut(e.pending, &e.hold)
+		cut = safeCut(e.pending, &e.hold, e.v)
 	}
 	if cut > 0 {
 		e.inline.render(e.pending[:cut], &e.out, e.v)
@@ -854,7 +854,7 @@ func tagsOnly(p []rune, memo *holdMemo) bool {
 // 붙든 구문은 이어서 훑는다. 닫히지 않은 `[`·`<!--` 는 줄 끝까지 붙들 수 있는데, 조각마다
 // 처음부터 다시 훑으면 한 줄 안에서 O(n²) 이 된다. 그 줄 안에서 pending 은 뒤에 붙기만 하고
 // 앞은 cut 만큼 빠지므로, 훑던 자리를 holdMemo 에 두고 새로 온 꼬리만 본다.
-func safeCut(p []rune, memo *holdMemo) int {
+func safeCut(p []rune, memo *holdMemo, v vocab) int {
 	k := len(p)
 	// 링크는 `[` 부터 `](…)` 의 `)` 까지 통째로 봐야 한다. 텍스트 안의 `)` 로 놓으면 안 된다 —
 	// `[Show GN (MAYDAY)](url)` 이 64바이트 조각으로 들어올 때 `(MAYDAY)` 의 `)` 에서 놓아
@@ -961,20 +961,38 @@ func safeCut(p []rune, memo *holdMemo) int {
 	if memo.hasAngle {
 		k = min(k, memo.angleAt)
 	}
+	// An entity reference cut in half (`&l` / `t;`) is held until it closes or cannot be one. If something was
+	// already held above, the text before it ends at `[` or `<`, which no reference contains.
+	// 반쯤 온 엔티티 참조(`&l` / `t;`)는 닫히거나 참조가 될 수 없을 때까지 붙든다. 위에서 이미 붙든 것이
+	// 있으면 그 앞은 `[` 나 `<` 에서 끝나는데, 참조에는 없는 글자다.
+	if k == len(p) && v.decodesEntities() {
+		if at := entityTail(p); at >= 0 && !escapedAt(p, at) {
+			k = at
+		}
+	}
 	// 마커는 맨 마지막에 붙든다 — 위에서 `[` 나 `<` 를 붙들고 나면 그 앞의 마커가 다시 끝에
 	// 서기 때문이다. 역슬래시도 붙든다. 다음 글자를 봐야 이스케이프인지 글자인지가 갈린다.
 	// `!` 도 붙든다 — 다음 글자가 `[` 면 이미지다(`![alt](url)`). 먼저 나가면 완성본과 갈린다.
-	for k > 0 {
-		switch p[k-1] {
-		case '*', '_', '~', '`', '\\', ' ', '\t', '!':
+	for {
+		for k > 0 {
+			switch p[k-1] {
+			case '*', '_', '~', '`', '\\', ' ', '\t', '!':
+				k--
+				continue
+			}
+			break
+		}
+		// 역슬래시와 그 다음 글자 사이에서는 끊지 않는다.
+		for k > 0 && p[k-1] == '\\' {
 			k--
+		}
+		// mrkdwn writes a literal marker by looking at the next character, and `&#42;` is a literal `*`.
+		// mrkdwn 은 글자로 쓴 마커를 다음 글자를 보고 적는다. `&#42;` 도 글자 `*` 다.
+		if at := closedEntityTail(p[:k]); v.isMrkdwn() && at >= 0 && !escapedAt(p, at) {
+			k = at
 			continue
 		}
 		break
-	}
-	// 역슬래시와 그 다음 글자 사이에서는 끊지 않는다.
-	for k > 0 && p[k-1] == '\\' {
-		k--
 	}
 	// 내보낼 것이 태그뿐이면 통째로 붙든다 — 러스트 쪽 safe_cut. GitHub 은 태그뿐인 줄을 HTML
 	// 블록으로 읽어서, 줄 첫머리 태그를 살릴지는 뒤에 글이 오는지 봐야 갈린다. 맨 끝에서 본다.

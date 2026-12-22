@@ -181,8 +181,12 @@ fn text_loss(input: &str, output: &str, out: &mut Vec<Finding>) {
     let input = resolve_escapes(input);
     // 조각 구분자는 살려 둔다 — 이음매를 만들 때 필요하다.
     let output = resolve_escapes(output);
-    let input: &str = &input;
-    let output: &str = &output;
+    // `&lt;name&gt;` reaches the reader as `<name>`, so `lt` and `gt` are not words of the text. Both sides are
+    // read the same way, because Markdown channels keep the reference and the others decode it.
+    // `&lt;이름&gt;` 은 화면에서 `<이름>` 이라 `lt` 와 `gt` 는 본문 낱말이 아니다. 마크다운 채널은 참조를 두고
+    // 나머지는 풀어서 내므로 양쪽을 같은 방법으로 읽는다.
+    let input: &str = &resolve_references(&input);
+    let output: &str = &resolve_references(&output);
     let joined = output.replace(PART_SEPARATOR, "\n");
 
     let mut have: HashMap<String, usize> = HashMap::new();
@@ -314,6 +318,33 @@ fn resolve_escapes(text: &str) -> std::borrow::Cow<'_, str> {
         }
         out.push(ch[i]);
         i += 1;
+    }
+    std::borrow::Cow::Owned(out)
+}
+
+/// The text with its entity references decoded. A decoded `<Datum>` then looks like a tag and is dropped, on both
+/// sides alike, because plain output has the bare characters: a word lost inside such brackets is not caught.
+/// 엔티티 참조를 푼 글. 푼 `<Datum>` 은 태그처럼 보여 양쪽에서 똑같이 빠진다 — plain 출력에는 꺾쇠가 글자
+/// 그대로 있어서다. 그런 꺾쇠 안에서만 낱말이 사라지면 잡지 못한다.
+fn resolve_references(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('&') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let ch: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < ch.len() {
+        let found = if ch[i] == '&' { emphasis::parse_reference(&ch, i) } else { None };
+        match found {
+            Some((c, end)) => {
+                out.push(c);
+                i = end;
+            }
+            None => {
+                out.push(ch[i]);
+                i += 1;
+            }
+        }
     }
     std::borrow::Cow::Owned(out)
 }
@@ -1648,6 +1679,26 @@ mod tests {
     fn a_span_is_not_counted_twice_across_parts() {
         let f = check("**굵게** 그리고 **굵게**", "<b>굵게</b>\0그리고 굵게", Channel::TelegramHtml);
         assert!(f.iter().any(|x| x.rule == Rule::EmphasisRange), "{f:?}");
+    }
+
+    /// An entity reference is the character it stands for, whether the channel keeps it or decodes it.
+    /// 엔티티 참조는 그것이 가리키는 글자다. 채널이 그대로 두든 풀든 같다.
+    #[test]
+    fn entity_references_are_read_as_characters() {
+        let input = "it&#39;s **A&amp;B** &lt;이름&gt; 확인";
+        for (out, channel) in [
+            ("it's <b>A&amp;B</b> &lt;이름&gt; 확인", Channel::TelegramHtml),
+            ("it's A&B <이름> 확인", Channel::Plain),
+            (input, Channel::GithubMarkdown),
+        ] {
+            let f = check(input, out, channel);
+            assert!(f.is_empty(), "{channel:?}: {f:?}");
+        }
+        assert!(check(input, "it's A&B <이름>", Channel::Plain).iter().any(|x| x.rule == Rule::TextLoss));
+        // Escaped twice: the emphasis no longer covers the same text.
+        // 두 번 이스케이프하면 강조가 덮는 글이 달라진다.
+        let twice = "it's <b>A&amp;amp;B</b> &lt;이름&gt; 확인";
+        assert!(!check(input, twice, Channel::TelegramHtml).is_empty());
     }
 
     /// 태그를 지운 자리도 **붙여 읽을지 띄어 읽을지 그 자리만 봐서는 모른다.**

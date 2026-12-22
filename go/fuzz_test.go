@@ -28,6 +28,9 @@ func (r *xorshift) next() uint64 {
 func (r *xorshift) below(n int) int { return int(r.next() % uint64(n)) }
 
 var fuzzPieces = []string{
+	// Entity references, whole and cut short.
+	// 엔티티 참조 — 온전한 것과 덜 온 것.
+	"&lt;", "&gt;", "&amp;", "&nbsp;", "&#42;", "&#x5F;", "&#126;", "&#96;", "&copy;", "&l", "&#", "&#x", ";", "[q](https://a.com/?a=1&amp;b=2)",
 	"*", "**", "***", "_", "__", "~", "~~", "`", "``", "```", "```go\n", "\n```\n", "\\", "\\*", "\\_",
 	"[", "]", "(", ")", "[텍스트](https://a.com/x_y)", "[괄호 (안) 텍스트](https://a.com/p)", "<", ">",
 	"<https://a.com/a/very/long/path/that/keeps/going/and/going/past/eighty/characters/for/sure/index.html|긴 링크>",

@@ -1583,7 +1583,7 @@ fn loaded_image_alt_is_plain_text() {
     for (input, alt) in [
         ("![**cat**](https://e.test/p.png)", "cat"),
         ("![a & <b>bold</b> \"q\" `x<y>`](https://e.test/p.png)", "a &amp; bold &quot;q&quot; x&lt;y&gt;"),
-        ("![&lt;](https://e.test/p.png)", "&amp;lt;"),
+        ("![&lt;](https://e.test/p.png)", "&lt;"),
         ("![<script>cat</script>](https://e.test/p.png)", "&lt;script&gt;cat&lt;/script&gt;"),
     ] {
         let want = format!("<p><img src=\"https://e.test/p.png\" alt=\"{alt}\"></p>");
@@ -1860,4 +1860,77 @@ fn email_html_streams_like_html() {
     }
     s.finish_into(&mut acc);
     assert_eq!(acc, render(input, Channel::EmailHtml).join(""));
+}
+
+/// Models write `&lt;name&gt;` to keep `<name>` from being read as a tag. Channels that do not read Markdown again
+/// get the character; Markdown channels get the reference as written.
+/// 모델은 `<이름>` 이 태그로 읽힐까 봐 `&lt;이름&gt;` 로 쓴다. 마크다운을 다시 읽지 않는 채널에는 글자로, 마크다운
+/// 채널에는 쓴 그대로 낸다.
+#[test]
+fn entity_references_become_characters() {
+    let input = "&lt;이름&gt; AT&amp;T &quot;q&quot; it&#39;s it&#x27;s it&apos;s 가&nbsp;나";
+    assert_eq!(tg(input), "&lt;이름&gt; AT&amp;T \"q\" it's it's it's 가\u{a0}나");
+    assert_eq!(one(input, Channel::Plain), "<이름> AT&T \"q\" it's it's it's 가\u{a0}나");
+    assert_eq!(one(input, Channel::Html), "<p>&lt;이름&gt; AT&amp;T \"q\" it's it's it's 가\u{a0}나</p>");
+    for channel in [Channel::SlackMarkdown, Channel::GithubMarkdown, Channel::NotionMarkdown, Channel::ObsidianMarkdown] {
+        assert_eq!(one(input, channel), input, "{channel:?}");
+    }
+    // Once only, and never inside code.
+    // 한 번만 풀고, 코드 안은 풀지 않는다.
+    assert_eq!(tg("&amp;lt; `&lt;`"), "&amp;lt; <code>&amp;lt;</code>");
+    assert_eq!(tg("```\n&lt;\n```"), "<pre>&amp;lt;</pre>");
+    // Not on the list, not a reference, or a control character: left as written.
+    // 목록에 없는 이름, 참조가 아닌 것, 제어 문자는 쓴 그대로다.
+    for s in ["&copy;", "&LT;", "&lt", "&#;", "&#x;", "&#12345678;", "&#x1234567;", "&#xD800;", "&#0;", "&#10;", "R&D; a & b"] {
+        assert_eq!(one(s, Channel::Plain), s);
+    }
+}
+
+/// A decoded character is text, never markup.
+/// 푼 글자는 글이지 구문이 아니다.
+#[test]
+fn a_decoded_character_is_not_syntax() {
+    assert_eq!(tg("&#42;&#42;별&#42;&#42; &lt;br&gt; &#96;x&#96;"), "**별** &lt;br&gt; `x`");
+    assert_eq!(tg("&gt; 인용 아님"), "&gt; 인용 아님");
+    assert_eq!(one("&gt; 인용 아님", Channel::SlackMrkdwn), "\u{200b}&gt; 인용 아님");
+    assert_eq!(one("&#42;별&#42;", Channel::SlackMrkdwn), one("\\*별\\*", Channel::SlackMrkdwn));
+    assert_eq!(one("&#96;x&#96;", Channel::SlackMrkdwn), "ˋxˋ");
+    assert_eq!(one("&lt;script&gt;x&lt;/script&gt;", Channel::Html), "<p>&lt;script&gt;x&lt;/script&gt;</p>");
+}
+
+/// A link keeps its query, and the scheme is checked after decoding.
+/// 링크는 쿼리를 잃지 않고, 스킴은 푼 뒤에 본다.
+#[test]
+fn entity_references_in_links() {
+    assert_eq!(tg("[A&amp;B](https://a.test/?a=1&amp;b=2)"), "<a href=\"https://a.test/?a=1&amp;b=2\">A&amp;B</a>");
+    assert_eq!(tg("<https://a.test/?a=1&amp;b=2|A&amp;B>"), "<a href=\"https://a.test/?a=1&amp;b=2\">A&amp;B</a>");
+    // CommonMark reads no references in a bare autolink.
+    // CommonMark 는 텍스트 없는 오토링크에서 참조를 읽지 않는다.
+    assert_eq!(one("<https://a.test/?a=1&amp;b=2>", Channel::Plain), "https://a.test/?a=1&amp;b=2");
+    assert_eq!(one("[x](javascript&#58;alert(1))", Channel::Html), one("[x](javascript:alert(1))", Channel::Html));
+}
+
+/// Markdown channels keep `\&`; without the backslash their renderer turns `&copy;` into `©`.
+/// 마크다운 채널은 `\&` 를 지킨다. 역슬래시를 벗기면 그쪽 렌더러가 `&copy;` 를 `©` 로 바꾼다.
+#[test]
+fn an_escaped_ampersand_stays_escaped() {
+    for channel in [Channel::SlackMarkdown, Channel::GithubMarkdown, Channel::NotionMarkdown, Channel::ObsidianMarkdown] {
+        assert_eq!(one("\\&copy;", channel), "\\&copy;", "{channel:?}");
+    }
+    assert_eq!(tg("\\&lt;"), "&amp;lt;");
+    assert_eq!(one("\\&lt;", Channel::Plain), "&lt;");
+}
+
+/// A reference cut by a chunk is held, and prose with a plain `&` is not.
+/// 조각에 갈린 참조는 붙들고, 그냥 쓴 `&` 는 붙들지 않는다.
+#[test]
+fn a_reference_split_across_chunks_is_held() {
+    let mut s = Streamer::new(Channel::TelegramHtml);
+    let mut out = String::new();
+    for (chunk, want) in [("가&", "가"), ("l", "가"), ("t", "가"), (";나", "가&lt;나"), ("&T", "가&lt;나&amp;T"), ("&#x1", "가&lt;나&amp;T")] {
+        s.push_into(chunk, &mut out);
+        assert_eq!(out, want, "{chunk}");
+    }
+    s.finish_into(&mut out);
+    assert_eq!(out, "가&lt;나&amp;T&amp;#x1");
 }

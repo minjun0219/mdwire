@@ -39,6 +39,9 @@ const PIECES: &[&str] = &[
     "[x](javascript:alert(1))", "[m](MAILTO:a@b.c)", "<span onclick=\"x\">", "</span>", "<SUB>", "```x\" y=\"z\n", "4***-****-003*",
     // 한국어 조사 앞 강조 — 닫는 쪽 · 여는 쪽이 막힌 모양, 겹친 강조, 수식, 낫표.
     "**설정(config)**을", "값**(합계)**를", "***중요(필수)***를", "x**(y)**z", "2**(n-1)", "「", "」", "**「캐시」**가",
+    // Entity references, whole and cut short.
+    // 엔티티 참조 — 온전한 것과 덜 온 것.
+    "&lt;", "&gt;", "&amp;", "&nbsp;", "&#42;", "&#x5F;", "&#126;", "&#96;", "&copy;", "&l", "&#", "&#x", ";", "[q](https://a.com/?a=1&amp;b=2)",
     // 조각마다 다시 여는 몫이 큰 마크업 — 주소가 긴 링크에 긴 글, 여러 겹의 원문 태그.
     "[긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크 긴 글이 붙은 링크](https://a.com/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)",
     "<sub><sub><sub><sub><sub><sub><sub><sub>",

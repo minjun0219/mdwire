@@ -166,6 +166,16 @@ impl Vocab {
         self.html_out() || self.is_mrkdwn()
     }
 
+    /// Whether entity references in the text are turned into characters here. These channels do not
+    /// read Markdown again, so `&lt;` would reach the reader as those four letters (SPEC section 4).
+    /// Markdown channels get the reference as written; their renderer decodes it.
+    ///
+    /// 본문의 엔티티 참조를 여기서 글자로 푸는가. 이 채널들은 마크다운을 다시 읽지 않아서 `&lt;` 가 네
+    /// 글자 그대로 독자에게 보인다(SPEC 4절). 마크다운 채널에는 쓴 그대로 넘긴다 — 그쪽 렌더러가 푼다.
+    pub(crate) fn decodes_entities(&self) -> bool {
+        self.entities() || self.is_plain()
+    }
+
     /// 블록 안의 줄바꿈. 브라우저는 `\n` 을 공백으로 접으므로 `<br>` 을 앞에 둔다 — 다른
     /// 채널이 다 줄바꿈을 살리니 같은 글이 같은 모양으로 보이게.
     pub fn line_break(&self) -> &'static str {
@@ -550,10 +560,13 @@ impl Vocab {
             // 노션은 `$…$` 를 수식으로 읽어서 `\$` 도 지킨다(실측 — 벗기면 `\$x\$` 가 수식이 된다).
             // GitHub 과 옵시디언도 `$…$` 를 수식으로 적는다(두 곳의 문서 — 재지는 않았다). 남겨 둔
             // `\$` 는 어느 렌더러에서나 `$` 로 그려지니 지켜서 잃는 것이 없다.
+            //
+            // `\&` is kept as well: without the backslash `\&copy;` turns into `©`.
+            // `\&` 도 지킨다 — 역슬래시를 벗기면 `\&copy;` 가 `©` 로 바뀐다.
             _ if matches!(
                 c,
                 '*' | '_' | '~' | '`' | '\\' | '[' | ']' | '(' | ')' | '#' | '>' | '|' | '-'
-                    | '+' | '.' | '!'
+                    | '+' | '.' | '!' | '&'
             ) || (c == '$' && (self.channel == Channel::NotionMarkdown || self.github_rules())) =>
             {
                 out.push('\\');
