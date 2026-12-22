@@ -28,6 +28,9 @@ func (r *xorshift) next() uint64 {
 func (r *xorshift) below(n int) int { return int(r.next() % uint64(n)) }
 
 var fuzzPieces = []string{
+	// Addresses with parentheses: balanced, escaped, and cut short.
+	// 괄호가 든 주소 — 짝이 맞는 것, 막은 것, 덜 온 것.
+	"[w](https://a.com/A_(B))", "[w](https://a.com/A_(B)_c_(D))", "[u](https://a.com/u_(v)", "[e](https://a.com/\\(b\\))", "\\(", "\\)", "\\\\",
 	// Entity references, whole and cut short.
 	// 엔티티 참조 — 온전한 것과 덜 온 것.
 	"&lt;", "&gt;", "&amp;", "&nbsp;", "&#42;", "&#x5F;", "&#126;", "&#96;", "&copy;", "&l", "&#", "&#x", ";", "[q](https://a.com/?a=1&amp;b=2)",

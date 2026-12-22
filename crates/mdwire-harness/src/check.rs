@@ -588,8 +588,8 @@ fn strip_urls(text: &str, seam: Seam) -> String {
     while i < ch.len() {
         // `](주소)` 의 괄호 안
         if ch[i] == ']' && ch.get(i + 1) == Some(&'(') {
-            if let Some(p) = ch[i + 2..].iter().position(|&c| c == ')') {
-                i += 2 + p + 1;
+            if let Some(end) = emphasis::link_end(&ch, i) {
+                i = end;
                 if seam == Seam::Split {
                     out.push(' ');
                 }

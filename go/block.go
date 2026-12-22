@@ -1086,12 +1086,67 @@ func (m *holdMemo) shift(n int) {
 const (
 	scanBracket = iota // 짝이 되는 `]` 를 찾는 중
 	scanClosed         // `]` 는 찾았고 다음 글자를 기다린다
-	scanParen          // `](` 뒤에서 `)` 를 찾는 중
+	// Looking for the end of the address after `](`.
+	// `](` 뒤에서 주소의 끝을 찾는 중.
+	scanAddress
 )
 
 // linkScan 은 linkEndFrom 이 멈춘 자리다. j 는 `[` 로부터의 거리다.
 type linkScan struct {
 	phase, j, depth int
+	address         addressScan
+}
+
+// addressScan is how far the address after `](` has been read. The rule is the one in indexLinks: the `)` that
+// balances the parentheses before the next space, or else the first `)`. Only an address with a parenthesis in
+// it waits for more than its first `)`, and never past the next space.
+//
+// addressScan 은 `](` 뒤의 주소를 어디까지 읽었나다. 규칙은 indexLinks 와 같다 — 다음 공백 전에 괄호 짝이 맞는
+// `)`, 없으면 첫 `)` 다. 첫 `)` 보다 더 기다리는 것은 괄호가 든 주소뿐이고, 다음 공백을 넘기지 않는다.
+type addressScan struct {
+	depth int
+	// The first `)`, or 0 if none was seen. An address never starts at 0.
+	// 처음 나온 `)`. 아직 없으면 0 이다 — 주소는 0 에서 시작하지 않는다.
+	first int
+	// The character before the next one is a backslash that escapes it.
+	// 다음에 볼 글자를 막는 역슬래시가 바로 앞에 있나.
+	escaped bool
+	// A space or the depth limit was passed, so the next `)` ends the address.
+	// 공백이나 깊이 한도를 지났다 — 이제 다음 `)` 가 주소의 끝이다.
+	unbalanced bool
+}
+
+// run reads on in p from j and returns where the `)` is. If ok is false, at is where to resume.
+// run 은 p 를 j 부터 이어 읽어 `)` 의 자리를 돌려준다. ok 가 false 면 at 은 이을 자리다.
+func (a *addressScan) run(p []rune, j int) (at int, ok bool) {
+	for ; j < len(p); j++ {
+		c := p[j]
+		switch {
+		case c == ' ' || c == '\t' || c == '\n':
+			if a.first > 0 {
+				return a.first, true
+			}
+			a.unbalanced = true
+		case c == ')' && (a.unbalanced || (a.depth == 0 && !a.escaped)):
+			return j, true
+		case c == ')':
+			if a.first == 0 {
+				a.first = j
+			}
+			if !a.escaped {
+				a.depth--
+			}
+		case c == '(' && !a.escaped && !a.unbalanced:
+			if a.depth++; a.depth > maxAddressDepth {
+				if a.first > 0 {
+					return a.first, true
+				}
+				a.unbalanced = true
+			}
+		}
+		a.escaped = c == '\\' && !a.escaped
+	}
+	return j, false
 }
 
 // linkEndFrom 은 `[` 로 시작하는 조각이 링크로 끝나는 자리(`)` 다음)다. 링크가 아니면(`]` 뒤가
@@ -1123,12 +1178,13 @@ func linkEndFrom(p []rune, s linkScan) (int, linkScan, bool) {
 			if p[s.j+1] != '(' {
 				return s.j + 1, s, true
 			}
-			s.phase, s.j = scanParen, s.j+2
+			s.phase, s.j, s.address = scanAddress, s.j+2, addressScan{}
 		default:
-			if c := indexRune(p[min(s.j, len(p)):], ')'); c >= 0 {
-				return s.j + c + 1, s, true
+			at, ok := s.address.run(p, s.j)
+			if ok {
+				return at + 1, s, true
 			}
-			s.j = len(p)
+			s.j = at
 			return 0, s, false
 		}
 	}

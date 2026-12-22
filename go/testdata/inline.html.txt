@@ -108,3 +108,11 @@ b</strong></p>
 <p><a href="https://a.test/?a=1&amp;b=2">A&amp;B</a> <a href="https://a.test/?a=1&amp;b=2">A&amp;B</a> <a href="https://a.test/?a=1&amp;amp;b=2">https://a.test/?a=1&amp;amp;b=2</a> x (javascript:alert)</p>
 ----
 <p>&amp;copy; &amp;lt;b&amp;gt; AT&amp;T</p>
+----
+<p><a href="https://a.test/A_(B)_and_C_(D)">y</a> <a href="https://a.test/b_(c)">y</a> (참고: <a href="https://a.test/b_(c_(d))">y</a>) <a href="https://a.test/b">y</a></p>
+----
+<p><a href="https://a.test/b_(c)">y</a> <a href="https://a.test/b)c">y</a> <a href="https://a.test/b\\(c)">y</a> y (C:\dir\) 끝</p>
+----
+<p><a href="https://a.test/b_(c">y</a> 뒤 (괄호) <a href="https://a.test/b_(c">y</a>를 보면 (참고) x (javascript:alert(1)) x (javascript:alert(1))</p>
+----
+<p>y (u(((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))) y (u((((((((((((((((((((((((((((((((()))))))))))))))))))))))))))))))))) y (u(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)) 끝</p>

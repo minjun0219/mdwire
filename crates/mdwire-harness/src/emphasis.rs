@@ -597,9 +597,26 @@ fn push_text(stack: &mut [Open], root: &mut String, s: &str) {
 }
 
 
-/// `](` 뒤의 닫는 괄호 다음 위치.
-fn link_end(ch: &[char], at: usize) -> Option<usize> {
-    ch[at + 2..].iter().position(|&x| x == ')').map(|p| at + 2 + p + 1)
+/// The position after the `)` that ends the address of the `](` at `at`. The rule is the one the core follows
+/// (`SPEC.md` section 8), written again here because the checker does not trust the core.
+///
+/// `at` 의 `](` 뒤 주소를 끝내는 `)` 의 다음 위치. 규칙은 코어와 같지만(`SPEC.md` 8절) 여기 따로 적는다 — 채점기는
+/// 코어를 믿지 않는다.
+pub(crate) fn link_end(ch: &[char], at: usize) -> Option<usize> {
+    let url = &ch[at + 2..];
+    let mut depth = 0usize;
+    let mut j = 0;
+    while j < url.len() && depth <= 32 && !matches!(url[j], ' ' | '\t' | '\n') {
+        match url[j] {
+            '\\' if matches!(url.get(j + 1), Some('(' | ')' | '\\')) => j += 1,
+            '(' => depth += 1,
+            ')' if depth == 0 => return Some(at + 2 + j + 1),
+            ')' => depth -= 1,
+            _ => {}
+        }
+        j += 1;
+    }
+    url.iter().position(|&x| x == ')').map(|p| at + 2 + p + 1)
 }
 
 /// 이 `[` 가 진짜 링크를 여는가 — 뒤에 `](…)` 가 있는가.
