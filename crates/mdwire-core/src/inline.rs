@@ -1291,14 +1291,17 @@ const MAX_TARGET_DEPTH: u8 = 32;
 /// 낱말에서 O(n²)이 된다.
 pub(crate) const MAX_ADDRESS_DEPTH: usize = 32;
 
-/// 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 찾아 `links`에 채운다. 짝 없는 `[`마다 줄
-/// 끝까지 다시 훑으면 `[[[[…`에서 O(n²)이 된다. `]` 자리의 첫 값으로 다음 `]`를 이어 별도
-/// 스택도 피한다.
+/// Finds the bracket pairs and the end of the address after each one in a single backward pass, and fills `links`.
+/// Scanning to the end of the line again for every unpaired `[` takes O(n²) on `[[[[…`. The first value in the
+/// slot of each `]` links to the next `]`, so no separate stack is needed.
 ///
 /// The address ends at the `)` that balances its parentheses before the next space, as in CommonMark
 /// (`/A_(B)`). If there is none, it ends at the first `)`, so a link with a missing `)` stays a link. `\(` and
 /// `\)` are not counted when balancing, but that first `)` may be an escaped one. `block.rs` `AddressScan` follows
 /// the same rule while streaming.
+///
+/// 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 찾아 `links` 에 채운다. 짝 없는 `[` 마다 줄 끝까지 다시 훑으면
+/// `[[[[…` 에서 O(n²)이 된다. `]` 자리의 첫 값으로 다음 `]` 를 이어 별도 스택도 피한다.
 ///
 /// 주소는 다음 공백 전에 괄호 짝이 맞는 `)` 에서 끝난다 — CommonMark 와 같다(`/A_(B)`). 그런 `)` 가 없으면 첫
 /// `)` 에서 끝나서, `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도

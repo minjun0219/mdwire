@@ -1177,13 +1177,17 @@ const maxAddressDepth = 32
 
 type linkBounds struct{ bracket, paren int }
 
-// 대괄호 짝과 주소 끝을 역순 한 번으로 links 에 색인한다. 짝 없는 `[`마다 다시 훑지 않는다.
-// `]`의 bracket으로 다음 `]`를 이어 별도 스택 없이 짝을 맞춘다.
+// indexLinks records the bracket pairs and the end of the address after each one in links, in a single backward
+// pass. It does not scan again for every unpaired `[`. The bracket field of each `]` links to the next `]`, so
+// brackets are paired without a separate stack.
 //
 // The address ends at the `)` that balances its parentheses before the next space, as in CommonMark
 // (`/A_(B)`). If there is none, it ends at the first `)`, so a link with a missing `)` stays a link. `\(` and
 // `\)` are not counted when balancing, but that first `)` may be an escaped one. addressScan follows
 // the same rule while streaming.
+//
+// indexLinks 는 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 links 에 색인한다. 짝 없는 `[` 마다 다시 훑지 않는다.
+// `]` 의 bracket 으로 다음 `]` 를 이어 별도 스택 없이 짝을 맞춘다.
 //
 // 주소는 다음 공백 전에 괄호 짝이 맞는 `)` 에서 끝난다 — CommonMark 와 같다(`/A_(B)`). 그런 `)` 가 없으면 첫
 // `)` 에서 끝나서, `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도
