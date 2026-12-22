@@ -35,6 +35,10 @@ A channel is where the output goes. Its name is the same string everywhere.
 The limit is a character count on the rendered output. The sender can set its own (see
 [options](#options)). For example, `plain` sent to Telegram has to fit 4,096.
 
+Telegram turns some plain text into links by itself: `README.md` or `lib.rs` (the extension is also a top-level
+domain), `@name`, `#tag` and `/command`. mdwire leaves that as is, and text in backticks is not linked. To send
+without the link preview card, set `is_disabled` in `link_preview_options` when you call the Bot API.
+
 ## Options
 
 | Option | Default | Meaning |

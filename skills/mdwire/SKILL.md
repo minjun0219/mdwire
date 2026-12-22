@@ -125,6 +125,9 @@ const { elements, push, finish } = useMarkdownStream();       // streaming: push
 - `renderWithReport` results, their `repairs`, and `Streamer` live in WASM memory: call `free()` (or `using`).
 - `render` is enough when you do not need the repair report.
 - `limit` below 256 is raised to 256; every part needs room to close and reopen markup.
+- Telegram links bare text by itself: `README.md` or `lib.rs` as a URL (the extension is also a top-level domain),
+  `@name`, `#tag`, `/command`. mdwire leaves this as is; text in backticks is not linked. To send without the link
+  preview card, pass `link_preview_options: { is_disabled: true }` to `sendMessage` and `editMessageText`.
 - Slack `chat.update` cannot turn a rich-text block into a table: once a preview drew a table's header line
   as text, later edits that make it a table fail with `block_mismatch` (measured 2026-12-19).
 - The repair report (`renderWithReport`, `mdwire --report`) counts how often the model broke its own
