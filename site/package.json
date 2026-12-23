@@ -13,7 +13,7 @@
     "@astrojs/react": "^7.1.10",
     "@minjun0219/mdwire": "0.2.2",
     "astro": "^7.4.14",
-    "posthog-js": "^1.457.14",
+    "posthog-js": "^1.467.3",
     "pretendard": "^1.3.9",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
