@@ -16,8 +16,11 @@
 /mdwire/*.md
   Content-Type: text/markdown; charset=utf-8
 
-# 정본은 `minjun.kim/mdwire/` 하나다. 프리뷰(`<브랜치>.mdwire.minjun.dev`, `<배포 id>.mdwire.minjun.dev`)와
-# workers.dev 주소는 검색에 안 나오게 한다. 자리표시자는 호스트 이름 한 칸이라 정본에는 걸리지 않는다.
+# `minjun.kim/mdwire/` is the only canonical address. Keep the former preview addresses
+# (`<branch>.mdwire.minjun.dev`, `<deployment id>.mdwire.minjun.dev`) and workers.dev, where previews are now, out of search.
+# The placeholder is a single hostname label, so it never matches the canonical address.
+# 정본은 `minjun.kim/mdwire/` 하나다. 예전 프리뷰 주소(`<브랜치>.mdwire.minjun.dev`, `<배포 id>.mdwire.minjun.dev`)와
+# 지금 프리뷰가 뜨는 workers.dev 주소는 검색에 안 나오게 한다. 자리표시자는 호스트 이름 한 칸이라 정본에는 걸리지 않는다.
 https://:preview.mdwire.minjun.dev/*
   X-Robots-Tag: noindex
 

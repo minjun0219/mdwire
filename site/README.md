@@ -80,8 +80,9 @@ Worker 는 마크다운 사본이 있는 페이지(개요 · 배경 · 문서와
 보낸다 — 개인 사이트 워커의 Custom Domain 앞에서 라우트가 먼저 받는다. 정적 자산은 요청 경로 그대로 찾으므로 산출물은
 `dist/mdwire/` 에 나오고(`astro.config.mjs` 의 `base` · `outDir`), `_headers` 만 빌드 끝에 `dist/` 로 올린다.
 
-옛 주소 `mdwire.minjun.dev` 는 Custom Domain 으로 붙여 두고, `minjun.dev` 존의 Redirect Rule 둘이 새 주소로 301 보낸다(규칙은
-존에 있다 — `_redirects` 파일은 호스트 단위 리다이렉트를 지원하지 않는다). 경로가 `/mdwire` 로 시작하면 `https://minjun.kim` + 경로,
+옛 주소 `mdwire.minjun.dev` 는 이 워커에 붙이지 않는다. `minjun.dev` 존이 DNS 레코드를 갖고 Redirect Rule 둘로 새 주소에 301
+보낸다(규칙은 존에 있다 — `_redirects` 파일은 호스트 단위 리다이렉트를 지원하지 않는다). `wrangler.jsonc` 에 Custom Domain
+으로 다시 적으면 그 레코드와 부딪혀 배포가 실패한다. 경로가 `/mdwire` 로 시작하면 `https://minjun.kim` + 경로,
 아니면 `https://minjun.kim/mdwire` + 경로 — 병행 서빙 기간에 나간 `mdwire.minjun.dev/mdwire/…` 링크가 `/mdwire/mdwire/…` 로 가지
 않게 하는 순서다. 같은 존에 병행 서빙용 URL Rewrite 규칙(`mdwire-site-subpath`)이 꺼진 채 남아 있다 — 리다이렉트 앞 단계라
 켜도 효과가 없고, 되돌릴 때 쓴다.
@@ -107,7 +108,7 @@ Workers Builds 설정(대시보드):
 | Build watch paths | 포함 `site/**` (저장소 루트 기준) |
 | Production branch | `main` |
 
-프리뷰는 `<브랜치>.mdwire.minjun.dev/mdwire/` 에 뜬다 — base 가 붙은 채로 보면 된다.
+프리뷰는 `<배포 id>-mdwire-site.minjun.workers.dev/mdwire/` 에 뜬다(주소는 PR 댓글에 달린다) — base 가 붙은 채로 보면 된다.
 
 빌드 변수(Variables and secrets — 프로덕션과 프리뷰가 따로다). 방문 집계를 켜는 곳은 여기뿐이고, **프로덕션에만 넣는다** —
 프리뷰는 보내지 않는다. 둘은 따로 켜진다 — PostHog 는 두 변수 중 하나라도 없으면, GA4 는 측정 ID 가 없으면 꺼진다(스키마는
