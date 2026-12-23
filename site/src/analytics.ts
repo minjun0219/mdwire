@@ -22,15 +22,22 @@ function initPostHog() {
   const host = PUBLIC_POSTHOG_HOST;
   if (!key || !host) return;
   // SDK 는 따로 떼어 받는다 — 레이아웃 스크립트(복사 버튼 · WebMCP)가 이 코드를 기다리지 않는다.
-  // slim 번들이라 아래에서 끈 확장(세션 녹화 · 설문 · 자동 수집)의 코드도 없다.
-  import("posthog-js/dist/module.slim").then(({ default: posthog }) => {
+  // The slim bundle carries no extension code (session recording, surveys, autocapture). Only the Web Vitals extension
+  // is passed in below.
+  // slim 번들에는 확장(세션 녹화 · 설문 · 자동 수집)의 코드가 없다. 아래에서 Web Vitals 확장 하나만 넘긴다.
+  import("./posthog").then(({ posthog, webVitalsAutocapture }) => {
     posthog.init(key, {
       api_host: host,
       defaults: "2026-05-30",
-      // 페이지뷰(와 떠남)만 — 클릭 자동 수집 · 세션 녹화 · 설문은 쓰지 않는다.
+      // Pageviews (and leaves) and Web Vitals only — no click autocapture, session recording or surveys.
+      // 페이지뷰(와 떠남)와 Web Vitals 만 — 클릭 자동 수집 · 세션 녹화 · 설문은 쓰지 않는다.
       autocapture: false,
       disable_session_recording: true,
       disable_surveys: true,
+      // The measuring code (web-vitals) is not in the bundle; the SDK fetches it from the proxy's `/static/` at run time.
+      // 측정 코드(web-vitals)는 번들에 없고, SDK 가 실행 때 프록시의 `/static/` 에서 받는다.
+      capture_performance: { web_vitals: true },
+      extensionClasses: { webVitalsAutocapture },
     });
   });
 }

@@ -28,7 +28,7 @@ mdwire 문서·데모 사이트. <https://minjun.kim/mdwire/> 에 올린다 — 
   없으면 아무것도 하지 않고, wasm 은 도구가 처음 불릴 때 받는다. 채널이 바뀌면 도구의 `enum` 도 고친다.
 - 방문 집계는 PostHog 와 Google Analytics 4 다(`src/analytics.ts`, 레이아웃이 싣는다). PostHog 의 키 · 프록시 주소와 GA4 의
   측정 ID 는 빌드 변수로 들어온다(아래 배포 절) — 없는 빌드(로컬 · 프리뷰 · 포크)는 아무것도 하지 않고 SDK 코드도 담지 않는다.
-  PostHog 는 페이지뷰만 집계한다 — 자동 수집 · 세션 녹화 · 설문은 끈다. GA4 는 공식 스니펫(gtag.js) 그대로이고, 페이지뷰 외에
+  PostHog 는 페이지뷰와 Web Vitals 만 집계한다 — 자동 수집 · 세션 녹화 · 설문은 끈다. GA4 는 공식 스니펫(gtag.js) 그대로이고, 페이지뷰 외에
   더 모을 것(향상된 측정)은 GA 관리 화면에서 정한다.
 - 검색 엔진·에이전트용 파일은 빌드 끝에 `integrations/agents.mjs` 가 만든다 — `sitemap.xml`, 개요·문서의
   마크다운 사본(`/docs/npm/` → `/docs/npm.md`), 영어 문서를 한 파일로 모은 `llms-full.txt`. MDX 원본에서
