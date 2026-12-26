@@ -94,9 +94,15 @@ fn preview_snapshots_are_sendable() {
                     if last.len() > acc.len() {
                         eager += 1;
                     }
-                    // **미리보기는 지금까지 받은 입력의 일괄 렌더다.** 다른 점은 안 닫힌 코드 스팬을
-                    // 글자로 되돌리지 않는 것뿐 — 그런 스냅숏과 한도로 나뉜 것만 뺀다. 태그 규칙은
-                    // 통과해도 모양이 틀린 미리보기(닫는 백틱이 비치고, 빈 `<pre>` 가 끼는 것)를 잡는다.
+                    // **A preview is the batch render of the input so far.** It differs in two ways only: an
+                    // unclosed code span is not turned back into text, and Slack holds a table's header line
+                    // (checked below). Snapshots with such a code span and those split by the limit are skipped.
+                    // This catches previews whose tags are valid but whose shape is wrong (a visible closing
+                    // backtick, a stray empty `<pre>`).
+                    // **미리보기는 지금까지 받은 입력의 일괄 렌더다.** 다른 점은 둘뿐이다. 안 닫힌 코드 스팬을
+                    // 글자로 되돌리지 않고, 슬랙은 표의 머리글 줄을 붙든다(아래에서 본다). 그런 코드 스팬이 있는
+                    // 스냅숏과 한도로 나뉜 것은 뺀다. 태그 규칙은 통과해도 모양이 틀린 미리보기(닫는 백틱이
+                    // 비치고, 빈 `<pre>` 가 끼는 것)를 잡는다.
                     let prefix = mdwire::render_with(&case.input[..fed], channel, options.clone());
                     if prefix.parts.len() == 1 && prefix.repairs.reverted_code_span == 0 {
                         compared += 1;

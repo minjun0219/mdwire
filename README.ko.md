@@ -95,8 +95,9 @@ for await (const chunk of tokens) {
 await append(t.finish());
 ```
 
-슬랙 `chat.update` 는 rich_text 블록을 표로 바꾸지 못합니다(2026-12-19 실측). 미리보기에서 헤더 줄이 이미 글로
-그려진 표는 글로 남고, 그 편집은 `block_mismatch` 로 거절됩니다.
+슬랙 `chat.update`는 rich_text 블록을 표로 바꾸지 못하고, 그 편집을 `block_mismatch`로 거절합니다(2026-12-19 실측).
+그래서 `slack-markdown`의 미리보기는 구분 줄이 올 때까지 표의 헤더 줄을 보류합니다. 표로 시작하는 답변은 처음에
+미리보기가 빈 문자열이니, 보낼 글이 비어 있으면 전송을 건너뛰세요.
 
 React 에서는 `@minjun0219/mdwire/react` 가 `createElement` 로 요소를 만들며 `innerHTML` 을
 쓰지 않습니다. 이스케이프, 허용 태그, 링크 스킴은 코어의 `html` 채널 한 곳에서 정하고, 태그마다 어떤

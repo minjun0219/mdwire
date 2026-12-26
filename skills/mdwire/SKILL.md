@@ -128,8 +128,9 @@ const { elements, push, finish } = useMarkdownStream();       // streaming: push
 - Telegram links bare text by itself: `README.md` or `lib.rs` as a URL (the extension is also a top-level domain),
   `@name`, `#tag`, `/command`. mdwire leaves this as is; text in backticks is not linked. To send without the link
   preview card, pass `link_preview_options: { is_disabled: true }` to `sendMessage` and `editMessageText`.
-- Slack `chat.update` cannot turn a rich-text block into a table: once a preview drew a table's header line
-  as text, later edits that make it a table fail with `block_mismatch` (measured 2026-12-19).
+- Slack `chat.update` cannot turn a rich-text block into a table: the edit fails with `block_mismatch` (measured
+  2026-12-19). So the `slack-markdown` preview holds a table's header line until its delimiter row arrives. An answer
+  that starts with a table previews as an empty string at first; skip the send while the text is empty.
 - The repair report (`renderWithReport`, `mdwire --report`) counts how often the model broke its own
   formatting — useful to log per answer. `guessedPair` counts emphasis mdwire paired by a guess
   (`값**(합계)**를`); a non-zero count marks an answer worth a look.

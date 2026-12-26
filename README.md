@@ -103,8 +103,9 @@ for await (const chunk of tokens) {
 await append(t.finish());
 ```
 
-Slack's `chat.update` cannot turn a rich-text block into a table (measured 2026-12-19): a table whose
-header line was already drawn as text in a preview stays text, and the edit fails with `block_mismatch`.
+Slack's `chat.update` cannot turn a rich-text block into a table (measured 2026-12-19): the edit fails with
+`block_mismatch`. So the `slack-markdown` preview holds a table's header line until its delimiter row arrives.
+An answer that starts with a table previews as an empty string at first — skip the send while the text is empty.
 
 In React, `@minjun0219/mdwire/react` builds elements with `createElement` — no
 `innerHTML`. Escaping, the tag set and link schemes are decided once, in the core's `html`
