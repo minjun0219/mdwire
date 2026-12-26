@@ -2051,6 +2051,15 @@ fn a_blocked_scheme_stays_text_in_angle_brackets() {
     assert!(!one("[x](<https://a.test/\" onclick=alert(1)>)", Channel::Html).contains("\" onclick"));
 }
 
+/// A `[` inside a comment opens no link, so the comment is removed whole.
+/// 주석 안의 `[` 는 링크를 열지 않는다 — 주석은 통째로 빠진다.
+#[test]
+fn a_link_opener_inside_a_comment_stays_hidden() {
+    assert_eq!(one("앞 <!--[a](u--><https://a) 뒤", Channel::Plain), "앞 <https://a) 뒤");
+    assert_eq!(one("앞 <!--[a](u--><https://a)", Channel::Plain), "앞 <https://a)");
+    assert_eq!(one("앞 <!-- [비밀 --><b x](u) c> 뒤", Channel::Plain), "앞  뒤");
+}
+
 /// Streaming holds the whole link until the angle bracket closes, and agrees with the whole document at every
 /// chunk size.
 /// 스트리밍은 꺾쇠가 닫힐 때까지 링크를 통째로 붙들고, 조각 크기와 상관없이 완성본과 같다.
@@ -2070,6 +2079,7 @@ fn streaming_waits_for_angle_brackets() {
         ("[a](<https://a.test/b)c>) ", 3),
         ("[a](<https://a.test)<b>x</b> ", 3),
         ("[a <b x](u) c> ", 3),
+        ("<!--[a](u--><https://a) ", 3),
         ("[a](<u) ", 20_000),
         ("[a](<u", 2_000),
         ("[a](u<b x ", 2_000),

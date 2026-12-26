@@ -124,3 +124,5 @@ y (https://a.test/b%20c) y (https://a.test/b)c) y (https://a.test/<b>(c)) y (htt
 x (javascript:alert(1)) x (javascript:alert(1)) 굵게 (https://a.test/b)
 ----
 y (<https://a.test/b) 뒤 굵게 y (<https://a.test/b>c) y (https://a.test/b c) y ( https://a.test/b ) 끝
+----
+ 앞 <https://a)

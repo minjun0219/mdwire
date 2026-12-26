@@ -925,9 +925,19 @@ func safeCut(p []rune, memo *holdMemo, v vocab) int {
 		if !memo.hasAngle {
 			// 이스케이프된 `\<` 는 글자다 — 인라인 층이 역슬래시와 함께 먹는다. 붙들면 `>` 가 없는
 			// 긴 줄이 줄 끝까지 안 나간다. `\\<` 의 `<` 는 다시 태그 후보다(역슬래시 개수가 짝수).
+			inSpan := i < memo.spanTo
+			if c == '<' && !inSpan && !escapedAt(p, i) && startsWith(p[i:k], "<!--") {
+				// A comment before k has closed. A `[` in it opens no link, and a cut inside it would let the
+				// comment out as text.
+				// k 앞의 주석은 닫혔다. 그 안의 `[` 는 링크를 열지 않고, 그 안에서 끊으면 주석이 글자로 나간다.
+				if end := findSeq(p[i+4:k], "-->"); end >= 0 {
+					i += 4 + end + 3
+					continue
+				}
+			}
 			if c == '<' && !escapedAt(p, i) {
 				memo.hasAngle, memo.angleAt, memo.angle = true, i, angleUnsure
-			} else if c == '[' && i >= memo.spanTo {
+			} else if c == '[' && !inSpan {
 				// Links before k have already closed above, unless a comment inside one moved k back.
 				// k 앞의 링크는 위에서 이미 닫혔다 — 링크 안의 주석이 k 를 당긴 때만 빼고.
 				end, _, ok := linkEndFrom(p[i:k], linkScan{phase: scanBracket, j: 1})

@@ -122,3 +122,5 @@ b</strong></p>
 <p>x (javascript:alert(1)) x (javascript:alert(1)) <a href="https://a.test/b"><strong>굵게</strong></a></p>
 ----
 <p>y (&lt;https://a.test/b) 뒤 <b>굵게</b> y (&lt;https://a.test/b&gt;c) <a href="https://a.test/b c">y</a> <a href=" https://a.test/b ">y</a> 끝</p>
+----
+<p><b> 앞 &lt;https://a)</b></p>

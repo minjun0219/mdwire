@@ -892,9 +892,19 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo, v: &Vocab) -> usize {
         let Some((at, kind)) = open else {
             // 이스케이프된 `\<` 는 글자다 — 인라인 층이 역슬래시와 함께 먹는다. 붙들면 `>` 가 없는
             // 긴 줄이 줄 끝까지 안 나간다. `\\<` 의 `<` 는 다시 태그 후보다(역슬래시 개수가 짝수).
+            let in_span = memo.span.is_some_and(|(_, end)| i < end);
+            if c == '<' && !in_span && !escaped(p, i) && p[i..k].starts_with(&['<', '!', '-', '-']) {
+                // A comment before `k` has closed. A `[` in it opens no link, and a cut inside it would let the
+                // comment out as text.
+                // `k` 앞의 주석은 닫혔다. 그 안의 `[` 는 링크를 열지 않고, 그 안에서 끊으면 주석이 글자로 나간다.
+                if let Some(end) = p[i + 4..k].windows(3).position(|w| w == ['-', '-', '>']) {
+                    i += 4 + end + 3;
+                    continue;
+                }
+            }
             if c == '<' && !escaped(p, i) {
                 open = Some((i, Angle::Unsure));
-            } else if c == '[' && memo.span.is_none_or(|(_, end)| i >= end) {
+            } else if c == '[' && !in_span {
                 // Links before `k` have already closed above, unless a comment inside one moved `k` back.
                 // `k` 앞의 링크는 위에서 이미 닫혔다 — 링크 안의 주석이 `k` 를 당긴 때만 빼고.
                 let end = link_end_from(&p[i..k], LinkScan::Bracket { j: 1, depth: 0 }).unwrap_or(k - i);
