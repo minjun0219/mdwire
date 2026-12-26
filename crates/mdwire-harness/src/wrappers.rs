@@ -9,78 +9,55 @@
 //! 브라우저 렌더러는 저자가 쓴 글 둘레에 상자, 버튼, 아이콘을 두를 수 있다. 원문에 없는 것들이라 그대로 채점하면
 //! 멀쩡한 화면도 깨진 것으로 보인다. 이 모듈은 화면 부품을 걷어 내고 글과 그 마크업을 남긴다.
 
-use crate::check::{attr_names, attr_value, PART_SEPARATOR};
+use crate::check::{attr_value, PART_SEPARATOR};
 use crate::emphasis::parse_tag;
 
 /// Boxes. The edge of one is a break in the text, so it reads as a newline.
 /// 상자. 상자의 가장자리에서는 글이 끊기니 줄바꿈으로 읽는다.
 const BOXES: &[&str] = &["div", "section", "figure"];
 
-/// Tags let through on top of the channel's own. They are still checked for closing and for event attributes.
-///
-/// A button keeps its text: Streamdown draws a link as a `<button>`, and dropping the label would report the
-/// link text as lost.
-///
-/// 채널이 받는 태그에 더해 통과시키는 태그. 닫혔는지와 이벤트 속성은 그래도 본다.
-///
-/// 버튼의 글자는 남긴다. Streamdown 은 링크를 `<button>` 으로 그려서, 글자까지 버리면 링크 텍스트가 사라진
+/// Wrapper tags. The text inside them stays: Streamdown draws a link as a `<button>`, and dropping the label would
+/// report the link text as lost.
+/// 둘러싼 태그. 안의 글자는 남긴다. Streamdown 은 링크를 `<button>` 으로 그려서, 글자까지 버리면 링크 텍스트가 사라진
 /// 것으로 잡힌다.
-pub(crate) const TAGS: &[&str] = &["div", "section", "figure", "button"];
+const TAGS: &[&str] = &["div", "section", "figure", "button"];
 
-/// What an icon is drawn with. Anything else inside an `<svg>` (a `<script>`, a link) keeps the whole of it.
-/// 아이콘을 그리는 데 쓰는 태그. `<svg>` 안에 다른 것(`<script>`, 링크)이 있으면 통째로 남긴다.
+/// What an icon is drawn with, inside its `<svg>`.
+/// `<svg>` 안에서 아이콘을 그리는 태그.
 const SHAPES: &[&str] = &[
-    "svg", "g", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "title", "desc", "defs",
+    "g", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "title", "desc", "defs",
     "clippath", "mask", "lineargradient", "radialgradient", "stop",
 ];
 
-/// Drops every icon: an `<svg>` with its contents. Any other `<svg>` stays, so that it is still reported.
-/// 아이콘, 곧 `<svg>` 를 속까지 버린다. 아이콘이 아닌 `<svg>` 는 남겨서 그대로 신고되게 한다.
+/// Whether a page part may use this tag, given the tags open around it.
+/// 둘레에 열린 태그를 볼 때 화면 부품이 써도 되는 태그인가.
+pub(crate) fn allows(name: &str, open: &[String]) -> bool {
+    TAGS.contains(&name) || in_icon(name, open)
+}
+
+pub(crate) fn in_icon(name: &str, open: &[String]) -> bool {
+    name == "svg" || SHAPES.contains(&name) && open.iter().any(|n| n == "svg")
+}
+
+/// Drops every `<svg>` with its contents. One that is not closed within its part loses only the opening tag.
+/// The tag rules have to read the page before this.
+/// `<svg>` 를 속까지 버린다. 조각 안에서 닫히지 않은 것은 여는 태그만 버린다.
+/// 태그 규칙은 버리기 전의 화면을 읽어야 한다.
 pub(crate) fn drop_icons(html: &str) -> String {
     let ch: Vec<char> = html.chars().collect();
     let mut out = String::with_capacity(html.len());
     let mut i = 0;
     while i < ch.len() {
-        if let Some(after) = icon_end(&ch, i) {
-            i = after;
-            continue;
+        if let Some((name, false, end)) = tag_at(&ch, i) {
+            if name == "svg" {
+                i = if ch[end - 2] == '/' { end } else { close_of(&ch, end, "svg").unwrap_or(end) };
+                continue;
+            }
         }
         out.push(ch[i]);
         i += 1;
     }
     out
-}
-
-/// Where the icon that starts at `at` ends, if one does. Every tag in it must be a shape without event attributes,
-/// and must be closed in order before the part ends.
-/// `at` 에서 시작하는 아이콘이 끝나는 자리. 아이콘이 아니면 없다. 안의 태그는 모두 이벤트 속성이 없는 도형이고, 조각이
-/// 끝나기 전에 차례대로 닫혀야 한다.
-fn icon_end(ch: &[char], at: usize) -> Option<usize> {
-    tag_at(ch, at).filter(|(name, ..)| name == "svg")?;
-    let mut open: Vec<String> = Vec::new();
-    let mut i = at;
-    while i < ch.len() && ch[i] != PART_SEPARATOR {
-        let Some((name, closing, end)) = tag_at(ch, i) else {
-            i += 1;
-            continue;
-        };
-        let tag = tag_text(&ch[i..end]);
-        if !SHAPES.contains(&name.as_str()) || attr_names(&tag).iter().any(|a| a.starts_with("on")) {
-            return None;
-        }
-        if closing {
-            if open.pop() != Some(name) {
-                return None;
-            }
-        } else if !tag.ends_with("/>") {
-            open.push(name);
-        }
-        i = end;
-        if open.is_empty() {
-            return Some(i);
-        }
-    }
-    None
 }
 
 /// Takes the wrapper tags off and puts back the line breaks a code block draws with CSS.
@@ -204,12 +181,10 @@ mod tests {
     }
 
     #[test]
-    fn an_icon_goes_but_an_open_one_stays() {
-        for icon in ["a<svg><g><path></path></g></svg>b", "a<svg><path/></svg>b", "a<svg/>b", "a<svg><svg/></svg>b"] {
+    fn an_icon_goes_with_its_contents() {
+        for icon in ["a<svg><g><title>x</title></g></svg>b", "a<svg><path/></svg>b", "a<svg/>b"] {
             assert_eq!(drop_icons(icon), "ab");
         }
-        for broken in ["a<svg><path>b", "a<svg><g></svg>b", "a<svg><g><path></g></path></svg>b", "a<svg>\0</svg>b"] {
-            assert_eq!(drop_icons(broken), broken);
-        }
+        assert_eq!(drop_icons("a<svg>\0b</svg>"), "a\0b</svg>", "다음 조각의 글까지 버렸다");
     }
 }

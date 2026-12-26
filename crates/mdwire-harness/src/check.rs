@@ -140,19 +140,18 @@ fn score(input: &str, output: &str, channel: Channel, ignore_wrappers: bool) -> 
     } else {
         (output, channel)
     };
-    // The tag rules read the page with its wrappers in place, so an unclosed `<div>` or an `onclick` on one is
-    // still caught. Every other rule reads the page with them taken off.
-    // 태그 규칙은 둘러싼 태그를 둔 채로 읽는다. 그래야 닫히지 않은 `<div>` 나 거기 붙은 `onclick` 을 잡는다. 나머지
-    // 규칙은 벗긴 것을 읽는다.
-    let (paged, unwrapped);
-    let (tagged, output) = if ignore_wrappers {
-        paged = wrappers::drop_icons(output);
-        unwrapped = wrappers::unwrap(&paged);
-        (paged.as_str(), unwrapped.as_str())
+    // The tag rules read the page as it came, so an unclosed `<div>` or an `onclick` on an icon is still caught.
+    // Every other rule reads it with the page parts taken off.
+    // 태그 규칙은 화면을 나온 그대로 읽는다. 그래야 닫히지 않은 `<div>` 나 아이콘에 붙은 `onclick` 을 잡는다. 나머지
+    // 규칙은 화면 부품을 벗긴 것을 읽는다.
+    let tagged = output;
+    let unwrapped;
+    let output = if ignore_wrappers {
+        unwrapped = wrappers::unwrap(&wrappers::drop_icons(output));
+        unwrapped.as_str()
     } else {
-        (output, output)
+        output
     };
-    let wrapper_tags = if ignore_wrappers { wrappers::TAGS } else { &[] };
     let marked = tags_as_markers(output, channel);
     emphasis_range(input, &marked, channel, per_line, &mut findings);
     stray_markers(input, &marked, channel, &mut findings);
@@ -165,7 +164,7 @@ fn score(input: &str, output: &str, channel: Channel, ignore_wrappers: bool) -> 
         // **조각마다 따로 본다.** 조각 하나가 곧 메시지 하나다. 이어 붙여서 보면
         // 여는 태그와 닫는 태그가 서로 다른 메시지에 있어도 균형이 맞아 보인다.
         for part in tagged.split(PART_SEPARATOR) {
-            html_tags(part, allowed, wrapper_tags, &mut findings);
+            html_tags(part, allowed, ignore_wrappers, &mut findings);
         }
     }
     // **노션 표는 조각마다 온전해야 한다.** 분할기는 태그를 모르고 줄로 끊어서, 표 하나가 두 조각에
@@ -1078,7 +1077,7 @@ fn verbatim_chunks(input: &str) -> Vec<String> {
 }
 
 /// 연 태그를 닫았는가, 채널이 받는 태그만 썼는가, 글자로서의 `<`·`&` 를 이스케이프했는가.
-fn html_tags(output: &str, allowed: &[&str], wrappers: &[&str], out: &mut Vec<Finding>) {
+fn html_tags(output: &str, allowed: &[&str], ignore_wrappers: bool, out: &mut Vec<Finding>) {
     let ch: Vec<char> = output.chars().collect();
     let mut stack: Vec<String> = Vec::new();
     let mut i = 0;
@@ -1086,7 +1085,7 @@ fn html_tags(output: &str, allowed: &[&str], wrappers: &[&str], out: &mut Vec<Fi
         match ch[i] {
             '<' => match emphasis::parse_tag(&ch, i) {
                 Some((name, closing, end)) => {
-                    if !allowed.contains(&name.as_str()) && !wrappers.contains(&name.as_str()) {
+                    if !allowed.contains(&name.as_str()) && !(ignore_wrappers && wrappers::allows(&name, &stack)) {
                         out.push(Finding {
                             rule: Rule::DisallowedTag,
                             detail: format!("채널이 받지 않는 태그: <{name}>"),
@@ -1131,7 +1130,11 @@ fn html_tags(output: &str, allowed: &[&str], wrappers: &[&str], out: &mut Vec<Fi
                                 detail: format!("열린 적 없는 </{name}>"),
                             }),
                         }
-                    } else if !VOID_TAGS.contains(&name.as_str()) {
+                    } else if !VOID_TAGS.contains(&name.as_str())
+                        // In an icon `/>` closes the tag.
+                        // 아이콘에서는 `/>` 가 태그를 닫는다.
+                        && !(ignore_wrappers && tag.ends_with("/>") && wrappers::in_icon(&name, &stack))
+                    {
                         stack.push(name);
                     }
                     i = end;
@@ -1200,7 +1203,7 @@ pub(crate) fn attr_value(tag: &str, want: &str) -> Option<String> {
 
 /// 태그의 속성 이름들. **따옴표 안은 값이라 보지 않는다** — 값 안에 이스케이프된 글자로 든
 /// `onclick=` 은 속성이 아니다. 이름은 공백이나 `/` 뒤에 온다(`<sub/onclick=…>`).
-pub(crate) fn attr_names(tag: &str) -> Vec<String> {
+fn attr_names(tag: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut quote: Option<char> = None;
     let mut cur = String::new();
@@ -1441,6 +1444,8 @@ mod tests {
     fn page_parts_are_read_past_only_when_asked() {
         let ignoring = check_ignoring_wrappers(WRAPPED_INPUT, WRAPPED, Channel::Html);
         assert!(ignoring.is_empty(), "{ignoring:?}");
+        let short = WRAPPED.replacen("></path></svg>", "/><svg/></svg>", 1);
+        assert_eq!(check_ignoring_wrappers(WRAPPED_INPUT, &short, Channel::Html).len(), 0, "{short}");
         let plain = check(WRAPPED_INPUT, WRAPPED, Channel::Html);
         assert!(plain.iter().any(|f| f.rule == Rule::DisallowedTag));
         assert!(plain.iter().any(|f| f.rule == Rule::TextLoss), "붙어 버린 코드 줄이 안 잡혔다");
@@ -1457,6 +1462,9 @@ mod tests {
             ("<p>", "<script></script><p>", Rule::DisallowedTag),
             ("<svg>", r#"<svg onload="x()">"#, Rule::DisallowedTag),
             ("<svg>", "<svg><script></script>", Rule::DisallowedTag),
+            ("<svg>", r#"<svg><path href="javascript:x"/>"#, Rule::DisallowedTag),
+            ("<svg>", "<svg><g>", Rule::UnclosedTag),
+            ("<svg>", "<svg>\0", Rule::UnclosedTag),
             ("</pre></div></div>", "</pre></div>", Rule::UnclosedTag),
         ] {
             let broken = WRAPPED.replacen(from, to, 1);
