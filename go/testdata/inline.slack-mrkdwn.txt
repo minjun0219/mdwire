@@ -118,3 +118,9 @@ ab​*cd*
 <https://a.test/b_(c|y> 뒤 (괄호) <https://a.test/b_(c|y>를 보면 (참고) x (javascript:alert(1)) x (javascript:alert(1))
 ----
 y (u(((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))) y (u((((((((((((((((((((((((((((((((()))))))))))))))))))))))))))))))))) y (u(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)) 끝
+----
+<https://a.test/b%20c|y> <https://a.test/b)c|y> <https://a.test/&lt;b&gt;(c)|y> <https://a.test/b.png|y> y <https://a.test/b|y> 끝
+----
+x (javascript:alert(1)) x (javascript:alert(1)) <https://a.test/b|*굵게*>
+----
+<&lt;https://a.test/b|y> 뒤 굵게 <&lt;https://a.test/b&gt;c|y> <https://a.test/b c|y> < https://a.test/b |y> 끝
