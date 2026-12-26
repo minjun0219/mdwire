@@ -1203,7 +1203,7 @@ fn attr_value(tag: &str, want: &str) -> Option<String> {
 
 /// 태그의 속성 이름들. **따옴표 안은 값이라 보지 않는다** — 값 안에 이스케이프된 글자로 든
 /// `onclick=` 은 속성이 아니다. 이름은 공백이나 `/` 뒤에 온다(`<sub/onclick=…>`).
-fn attr_names(tag: &str) -> Vec<String> {
+pub(crate) fn attr_names(tag: &str) -> Vec<String> {
     let mut names = Vec::new();
     let mut quote: Option<char> = None;
     let mut cur = String::new();
@@ -1426,7 +1426,6 @@ mod tests {
         assert!(!spaced.iter().any(|f| f.detail.contains("안전하지 않은 링크")), "{spaced:?}");
     }
 
-    /// 목록 번호를 걷을 때 코드펜스 안의 `1.` 은 내용이라 남긴다.
     /// A page the way Streamdown lays it out: boxes, icon buttons, a link drawn as a button, a `<span>` per line.
     /// Streamdown 이 그리는 모양의 화면 — 상자, 아이콘 버튼, 버튼으로 그린 링크, 줄마다 `<span>`.
     const WRAPPED_INPUT: &str =
@@ -1459,6 +1458,8 @@ mod tests {
             ("<table>", "", Rule::TableMisaligned),
             (r#"<div class="space-y-4">"#, r#"<div onclick="x()">"#, Rule::DisallowedTag),
             ("<p>", "<script></script><p>", Rule::DisallowedTag),
+            ("<svg>", r#"<svg onload="x()">"#, Rule::DisallowedTag),
+            ("<svg>", "<svg><script></script>", Rule::DisallowedTag),
             ("</pre></div></div>", "</pre></div>", Rule::UnclosedTag),
         ] {
             let broken = WRAPPED.replacen(from, to, 1);
@@ -1468,6 +1469,7 @@ mod tests {
         }
     }
 
+    /// 목록 번호를 걷을 때 코드펜스 안의 `1.` 은 내용이라 남긴다.
     #[test]
     fn list_numbers_inside_fences_are_content() {
         assert_eq!(strip_list_numbers("1. 목록\n```text\n1. 첫 단계\n```\n"), "목록\n```text\n1. 첫 단계\n```\n");

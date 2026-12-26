@@ -9,6 +9,7 @@
 //! 브라우저 렌더러는 저자가 쓴 글 둘레에 상자, 버튼, 아이콘을 두를 수 있다. 원문에 없는 것들이라 그대로 채점하면
 //! 멀쩡한 화면도 깨진 것으로 보인다. 이 모듈은 화면 부품을 걷어 내고 글과 그 마크업을 남긴다.
 
+use crate::check::attr_names;
 use crate::emphasis::parse_tag;
 
 /// Boxes. The edge of one is a break in the text, so it reads as a newline.
@@ -26,8 +27,16 @@ const BOXES: &[&str] = &["div", "section", "figure"];
 /// 것으로 잡힌다.
 pub(crate) const TAGS: &[&str] = &["div", "section", "figure", "button"];
 
-/// Drops every `<svg>` with its contents. One that never closes stays, so that it is still reported.
-/// `<svg>` 를 속까지 버린다. 닫히지 않은 것은 남겨서 그대로 신고되게 한다.
+/// What an icon is drawn with. Anything else inside an `<svg>` (a `<script>`, a link) keeps the whole of it.
+/// 아이콘을 그리는 데 쓰는 태그. `<svg>` 안에 다른 것(`<script>`, 링크)이 있으면 통째로 남긴다.
+const SHAPES: &[&str] = &[
+    "svg", "g", "path", "circle", "ellipse", "line", "polyline", "polygon", "rect", "title", "desc", "defs",
+    "clippath", "mask", "lineargradient", "radialgradient", "stop",
+];
+
+/// Drops every icon: an `<svg>` with its contents. One that never closes, or that could run a script, stays, so
+/// that it is still reported.
+/// 아이콘, 곧 `<svg>` 를 속까지 버린다. 닫히지 않았거나 스크립트를 돌릴 수 있는 것은 남겨서 그대로 신고되게 한다.
 pub(crate) fn drop_icons(html: &str) -> String {
     let ch: Vec<char> = html.chars().collect();
     let mut out = String::with_capacity(html.len());
@@ -35,7 +44,7 @@ pub(crate) fn drop_icons(html: &str) -> String {
     while i < ch.len() {
         if let Some((name, false, end)) = tag_at(&ch, i) {
             if name == "svg" {
-                if let Some(after) = close_of(&ch, end, "svg") {
+                if let Some(after) = close_of(&ch, end, "svg").filter(|&after| only_draws(&ch[i..after])) {
                     i = after;
                     continue;
                 }
@@ -45,6 +54,25 @@ pub(crate) fn drop_icons(html: &str) -> String {
         i += 1;
     }
     out
+}
+
+/// Whether every tag is a shape and none carries an event attribute.
+/// 태그가 모두 도형이고 이벤트 속성이 하나도 없는가.
+fn only_draws(ch: &[char]) -> bool {
+    let mut i = 0;
+    while i < ch.len() {
+        match tag_at(ch, i) {
+            Some((name, _, end)) => {
+                let tag = ch[i..end].iter().collect::<String>().to_ascii_lowercase();
+                if !SHAPES.contains(&name.as_str()) || attr_names(&tag).iter().any(|a| a.starts_with("on")) {
+                    return false;
+                }
+                i = end;
+            }
+            None => i += 1,
+        }
+    }
+    true
 }
 
 /// Takes the wrapper tags off and puts back the line breaks a code block draws with CSS.

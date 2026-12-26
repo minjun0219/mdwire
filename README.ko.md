@@ -248,6 +248,24 @@ mdwire-check --cmd "node convert.js --to {channel}"
 mdwire-check --scan ./some-directory-of-markdown   # 기대 출력 없이 불변식만
 ```
 
+이 저장소 밖에서 쓰려면 GitHub에서 바로 설치합니다. crates.io에는 올리지 않습니다. 테스트 케이스는 Cargo가 받아 둔
+저장소 사본에서 읽으므로, 바이너리만 다른 컴퓨터로 옮겼다면 `--corpus <dir>`로 위치를 알려 주세요.
+
+```sh
+cargo install --git https://github.com/minjun0219/mdwire mdwire-harness
+```
+
+브라우저 렌더러는 글 둘레에 상자, 버튼, 아이콘을 붙입니다. 그대로 채점하면 이것도 고장으로 잡힙니다.
+`--ignore-wrappers`를 켜면 이런 요소를 빼고 불변식만 검사하며, 기대 출력과는 대조하지 않습니다.
+`--cmd`와 함께 써야 하고, `html`(기본값)과 `email-html` 채널에서 동작합니다.
+
+```sh
+mdwire-check --cmd "node render.mjs" --ignore-wrappers
+```
+
+강조는 `<strong>` 같은 태그로 읽습니다. Streamdown은 굵은 글씨를 `<span>`으로 렌더링하므로, 채점할 스크립트에서
+`components={{ strong: "strong" }}`을 넘기세요.
+
 ## 릴리스
 
 버전은 아무도 손으로 고치지 않습니다. 배포물(코어 · CLI · wasm · Go 구현의 소스, 매니페스트,

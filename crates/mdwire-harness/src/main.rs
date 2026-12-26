@@ -1,3 +1,14 @@
+//! `mdwire-check` — runs the corpus and measures the invariants.
+//!
+//! ```text
+//! mdwire-check                              the whole corpus, our implementation
+//! mdwire-check --scan ~/docs                invariants only, on a pile of real documents
+//! mdwire-check --cmd "node conv.js --to {channel}"   another implementation, by the same yardstick
+//! mdwire-check --cmd "node render.mjs" --ignore-wrappers   a browser renderer that draws page parts
+//! ```
+//!
+//! Exits with 1 if anything fails, so CI can run it as it is.
+//!
 //! `mdwire-check` — 코퍼스를 돌리고 불변식을 잰다.
 //!
 //! ```text
