@@ -93,6 +93,80 @@ func TestRevisedTellsWhetherTheLastPreviewWasFinal(t *testing.T) {
 	}
 }
 
+// Slack's chat.update rejects turning a line already stored as text into a table, so the
+// slack-markdown preview must never draw a table's header line as text. Same expectations as the
+// Rust test slack_preview_holds_the_table_header_until_the_delimiter_row.
+//
+// 슬랙 chat.update 는 이미 글로 저장된 줄을 표로 바꾸지 못한다. 그래서 slack-markdown 미리보기는
+// 표의 머리글 줄을 글로 그리면 안 된다. 러스트 시험
+// slack_preview_holds_the_table_header_until_the_delimiter_row 와 같은 기대값이다.
+func TestSlackPreviewHoldsTheTableHeaderUntilTheDelimiterRow(t *testing.T) {
+	frames := func(ch Channel, input string) []string {
+		s := NewStreamer(ch)
+		var acc []byte
+		var all []string
+		for _, r := range input {
+			s.PushTo(string(r), &acc)
+			all = append(all, string(acc)+s.Preview())
+		}
+		return all
+	}
+	snap := func(ch Channel, input string) string {
+		all := frames(ch, input)
+		return all[len(all)-1]
+	}
+	table := "| 환경 | 재현 |\n|:--|---|\n| 운영 | 예 |\n"
+	for _, before := range []string{"", "앞 문단\n\n", "앞 문단\n", "## 제목\n\n", "- 항목\n", "> 인용\n", "| a |\n|---|\n| 1 |\n\n"} {
+		for _, input := range []string{before + table, strings.ReplaceAll(before+table, "\n", "\r\n")} {
+			all := frames(SlackMarkdown, input)
+			for _, f := range all {
+				if strings.Contains(f, "환") && !strings.Contains(f, "| 환경 | 재현 |\n| --- | --- |") {
+					t.Errorf("%q → %q", input, f)
+				}
+			}
+			if got, want := all[len(all)-1], strings.Join(Render(input, SlackMarkdown), ""); got != want {
+				t.Errorf("%q\n  got  %q\n  want %q", input, got, want)
+			}
+		}
+	}
+	// Held: the `|` line, and the next line while it can still be the delimiter row.
+	// 붙든다: `|` 줄, 그리고 다음 줄이 아직 구분선이 될 수 있는 동안.
+	for _, input := range []string{"|", "  | a", "| a | b |", "| a | b |\r", "| a | b |\n", "| a | b |\n|", "| a | b |\n|---|", "| a | b |\n|:-", "| a | b |\n\u00a0", "| a | b |\n\u00a0|-\u00a0"} {
+		if got := snap(SlackMarkdown, input); got != "" {
+			t.Errorf("%q → %q", input, got)
+		}
+		if snap(TelegramHTML, input) == "" {
+			t.Errorf("%q: 텔레그램은 머리글을 바로 그린다", input)
+		}
+	}
+	// Released: the next line cannot be a matching delimiter row.
+	// 푼다: 다음 줄이 맞는 구분선이 될 수 없다.
+	for _, input := range []string{"|x| 는 절댓값\n다", "|x|\n|-|-", "| a | b |\n\n", "| a | b |\n- c", "| a | b |\n| c"} {
+		if got := snap(SlackMarkdown, input); !strings.HasPrefix(got, "|") {
+			t.Errorf("%q → %q", input, got)
+		}
+	}
+	// A `|` line inside a code fence or a table body is not a header.
+	// 코드펜스와 표 본문의 `|` 줄은 머리글이 아니다.
+	if got := snap(SlackMarkdown, "```\n| a"); !strings.Contains(got, "| a") {
+		t.Errorf("코드펜스: %q", got)
+	}
+	if got := snap(SlackMarkdown, "| a |\n|---|\n| 본문"); !strings.Contains(got, "본문") {
+		t.Errorf("표 본문: %q", got)
+	}
+	// Input that ends on a held line still comes out in full.
+	// 붙든 줄에서 입력이 끝나도 다 나온다.
+	s := NewStreamer(SlackMarkdown)
+	acc := []byte(s.Push("| a | b |\n|---"))
+	if got := s.Preview(); got != "" {
+		t.Errorf("붙든 줄: %q", got)
+	}
+	s.FinishTo(&acc)
+	if string(acc) != "| a | b |\n|---" || !s.Revised() {
+		t.Errorf("끝: %q, Revised %v", acc, s.Revised())
+	}
+}
+
 // 미리보기 스냅숏은 언제 보내도 태그가 균형이 맞는다 — 러스트 쪽 preview_snapshots_are_sendable.
 // 끝에서는 완성본이 일괄 렌더와 같고, 마지막 미리보기와 같을 때만 Revised 가 거짓이다.
 func TestPreviewSnapshotsAreBalanced(t *testing.T) {

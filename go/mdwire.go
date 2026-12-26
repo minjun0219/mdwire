@@ -223,6 +223,11 @@ func (s *Streamer) FinishTo(dst *[]byte) {
 // shape. After Finish, Revised tells whether the result differs from the last
 // preview. Cost is proportional to the size of the open block (the engine is
 // cloned). Call it when you redraw the screen, not on every chunk.
+//
+// SlackMarkdown is the exception: a table's header line stays held until its
+// delimiter row arrives, because Slack's chat.update rejects an edit that turns
+// text into a table. An answer that starts with a table therefore previews as
+// nothing at first — do not send an empty message.
 func (s *Streamer) PreviewTo(dst *[]byte) {
 	// 그 뒤로 조각이 안 왔으면 같은 답이다 — 다시 그리는 쪽은 조각과 무관하게도 자주 부른다.
 	if s.dirty {

@@ -122,6 +122,16 @@ impl Vocab {
         )
     }
 
+    /// Whether a preview holds a table's header line until the delimiter row arrives. Slack's
+    /// `chat.update` rejects an edit that turns a line already stored as text into a table
+    /// (`block_mismatch`, SPEC 8.3).
+    ///
+    /// 미리보기가 구분선이 올 때까지 표의 머리글 줄을 붙드는가. 슬랙 `chat.update` 는 이미 글로 저장된
+    /// 줄을 표로 바꾸는 편집을 거절한다(`block_mismatch`, SPEC 8.3).
+    pub fn preview_holds_table_head(&self) -> bool {
+        self.channel == Channel::SlackMarkdown
+    }
+
     /// GitHub 의 규칙으로 적는 채널인가 — GitHub 과 옵시디언.
     ///
     /// **옵시디언에서도 물결이 깨진다**(제보 2026-10-16) — GitHub 에서 잰 고장(홑 `~` 둘 사이가

@@ -70,6 +70,7 @@ fn preview_snapshots_are_sendable() {
     let cases = corpus::load_cases(&corpus_dir()).expect("코퍼스");
     let mut eager = 0;
     let mut compared = 0;
+    let mut held = 0;
     for case in &cases {
         for channel in Channel::all() {
             let options = Options::default();
@@ -93,12 +94,33 @@ fn preview_snapshots_are_sendable() {
                     if last.len() > acc.len() {
                         eager += 1;
                     }
-                    // **미리보기는 지금까지 받은 입력의 일괄 렌더다.** 다른 점은 안 닫힌 코드 스팬을
-                    // 글자로 되돌리지 않는 것뿐 — 그런 스냅숏과 한도로 나뉜 것만 뺀다. 태그 규칙은
-                    // 통과해도 모양이 틀린 미리보기(닫는 백틱이 비치고, 빈 `<pre>` 가 끼는 것)를 잡는다.
+                    // **A preview is the batch render of the input so far.** It differs in two ways only: an
+                    // unclosed code span is not turned back into text, and Slack holds a table's header line
+                    // (checked below). Snapshots with such a code span and those split by the limit are skipped.
+                    // This catches previews whose tags are valid but whose shape is wrong (a visible closing
+                    // backtick, a stray empty `<pre>`).
+                    // **미리보기는 지금까지 받은 입력의 일괄 렌더다.** 다른 점은 둘뿐이다. 안 닫힌 코드 스팬을
+                    // 글자로 되돌리지 않고, 슬랙은 표의 머리글 줄을 붙든다(아래에서 본다). 그런 코드 스팬이 있는
+                    // 스냅숏과 한도로 나뉜 것은 뺀다. 태그 규칙은 통과해도 모양이 틀린 미리보기(닫는 백틱이
+                    // 비치고, 빈 `<pre>` 가 끼는 것)를 잡는다.
                     let prefix = mdwire::render_with(&case.input[..fed], channel, options.clone());
                     if prefix.parts.len() == 1 && prefix.repairs.reverted_code_span == 0 {
                         compared += 1;
+                        // Slack's preview leaves out a table header still waiting for its delimiter row,
+                        // so it equals the batch render of the input before that line.
+                        // 슬랙 미리보기는 구분선을 기다리는 머리글 줄을 빼므로, 그 줄 앞까지의 일괄 렌더와 같다.
+                        if channel == Channel::SlackMarkdown && last != prefix.parts[0] {
+                            let head = waiting_table_head(&case.input[..fed]);
+                            let before = head.map(|at| mdwire::render_with(&case.input[..at], channel, options.clone()));
+                            assert_eq!(
+                                Some(last.as_str()),
+                                before.map(|r| r.parts.concat()).as_deref(),
+                                "{} · 조각 {size}자 · {fed}바이트에서 머리글 줄 말고 다른 것이 빠졌다",
+                                case.name
+                            );
+                            held += 1;
+                            continue;
+                        }
                         assert_eq!(
                             last,
                             prefix.parts[0],
@@ -126,6 +148,16 @@ fn preview_snapshots_are_sendable() {
     }
     assert!(eager > 0, "미리보기가 붙든 것을 한 번도 안 그렸다면 이 시험은 아무것도 안 본다");
     assert!(compared > 1000, "일괄 렌더와 대조한 스냅숏이 너무 적다: {compared}");
+    assert!(held > 0, "표 머리글을 붙든 슬랙 스냅숏이 하나도 없다");
+}
+
+/// Where the `|` line that a Slack preview may hold starts: the last line, or the one before it.
+///
+/// 슬랙 미리보기가 붙들 수 있는 `|` 줄이 시작하는 자리. 마지막 줄이거나 그 앞줄이다.
+fn waiting_table_head(input: &str) -> Option<usize> {
+    let last = input.rfind('\n').map_or(0, |i| i + 1);
+    let prev = input[..last.saturating_sub(1)].rfind('\n').map_or(0, |i| i + 1);
+    [prev, last].into_iter().find(|&at| input[at..].trim_start_matches([' ', '\t']).starts_with('|'))
 }
 
 /// **옵시디언은 GitHub 과 같은 글을 낸다**(`SPEC.md` 4절) — 다른 것은 한도뿐이라 노트는 나누지 않는다.

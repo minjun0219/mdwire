@@ -179,7 +179,37 @@ impl Engine {
     pub fn preview<S: Sink>(&self, sink: &mut S) {
         let mut e = self.clone();
         e.inline.preview = true;
+        if self.v.preview_holds_table_head() && self.table_head_waits() {
+            e.held = None;
+            e.pending.clear();
+            e.cr = false;
+        }
         e.finish(sink);
+    }
+
+    /// Whether the input ends inside a line that may still become a table's header: the `|` line
+    /// itself, or the line after it while that line can still turn out to be the delimiter row.
+    ///
+    /// 입력이 아직 표의 머리글이 될 수 있는 줄에서 끝났는가. `|` 로 시작하는 줄 자체이거나, 그 다음
+    /// 줄이 아직 구분선이 될 수 있는 동안이다.
+    fn table_head_waits(&self) -> bool {
+        if let Some(head) = &self.held {
+            let line: String = self.pending.iter().collect();
+            // Trimmed the way `is_delimiter_row` trims, so a no-break space at either end does not release the head.
+            // `is_delimiter_row` 와 똑같이 다듬는다. 그래야 양 끝의 줄바꿈 없는 공백이 머리글을 풀지 않는다.
+            if !line.trim().chars().all(is_delimiter_char) {
+                return false;
+            }
+            let (want, got) = (split_cells(head).len(), split_cells(&line).len());
+            // Cells are only ever added, so a row that already has too many cannot match. A row that
+            // already matches is drawn as a table by `finish`.
+            // 칸은 늘기만 하니 이미 넘친 줄은 맞을 수 없다. 이미 맞는 줄은 `finish` 가 표로 그린다.
+            return got < want || (got == want && !is_delimiter_row(&line));
+        }
+        if self.line_open || matches!(self.state, State::Fence | State::Table) {
+            return false;
+        }
+        self.pending.iter().find(|&&c| c != ' ' && c != '\t') == Some(&'|')
     }
 
     /// 지금까지 받은 것으로 갈 수 있는 데까지 간다.
@@ -1242,7 +1272,11 @@ fn is_delimiter_row(line: &str) -> bool {
     let t = line.trim();
     t.contains('-')
         && t.contains('|')
-        && t.chars().all(|c| matches!(c, '-' | ':' | '|' | ' ' | '\t'))
+        && t.chars().all(is_delimiter_char)
+}
+
+fn is_delimiter_char(c: char) -> bool {
+    matches!(c, '-' | ':' | '|' | ' ' | '\t')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
