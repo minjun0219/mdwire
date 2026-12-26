@@ -1170,22 +1170,26 @@ type linkScan struct {
 // addressScan is how far the address after `](` has been read. The inline layer and streaming both read it here,
 // so they cannot disagree.
 //
-// An address in angle brackets is read as in CommonMark: `(<address>)`. When the text does not fit that form it is
-// read by the older rule (partPlain): the address ends at the `)` that balances its parentheses before the next
-// space, or else at the first `)`, so a link with a missing `)` stays a link. `\(` and `\)` are not counted when
-// balancing, but that first `)` may be an escaped one.
+// An address in angle brackets and a title are read as in CommonMark: `(<address>)`, `(address "title")`. When
+// the text does not fit that form it is read once more by the older rule (partPlain): the address ends at the `)`
+// that balances its parentheses before the next space, or else at the first `)`, so a link with a missing `)`
+// stays a link. `\(` and `\)` are not counted when balancing, but that first `)` may be an escaped one.
 //
 // addressScan 은 `](` 뒤의 주소를 어디까지 읽었나다. 인라인 층과 스트리밍이 모두 여기서 읽어서 둘이 갈릴 수 없다.
 //
-// 꺾쇠로 감싼 주소는 CommonMark 처럼 읽는다 — `(<주소>)`. 그 꼴에 안 맞으면 전부터 있던 규칙(partPlain)으로
-// 읽는다. 다음 공백 전에 괄호 짝이 맞는 `)` 에서, 없으면 첫 `)` 에서 주소가 끝나서, `)` 가 빠진 링크도 링크로
-// 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도 있다.
+// 꺾쇠로 감싼 주소와 제목은 CommonMark 처럼 읽는다 — `(<주소>)`, `(주소 "제목")`. 그 꼴에 안 맞으면 전부터 있던
+// 규칙(partPlain)으로 한 번 더 읽는다. 다음 공백 전에 괄호 짝이 맞는 `)` 에서, 없으면 첫 `)` 에서 주소가 끝나서,
+// `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도 있다.
 type addressScan struct {
 	start, j int
 	part     int
-	// The address, without angle brackets. to is set when it ends.
-	// 꺾쇠를 뺀 주소. to 는 주소가 끝날 때 정해진다.
+	// The rune that closes the title being read.
+	// 읽고 있는 제목을 닫는 글자.
+	quote rune
+	// The address, without angle brackets and title. to is set when it ends.
+	// 꺾쇠와 제목을 뺀 주소. to 는 주소가 끝날 때 정해진다.
 	from, to int
+	angled   bool
 	depth    int
 	// The first `)`, or 0 if none was seen. An address never starts at 0. Only partPlain uses it.
 	// 처음 나온 `)`. 아직 없으면 0 이다 — 주소는 0 에서 시작하지 않는다. partPlain 에서만 쓴다.
@@ -1207,11 +1211,23 @@ const (
 	// Inside `<…>`.
 	// `<…>` 안.
 	partAngle
-	// After `>`: only spaces and `)` may come.
-	// `>` 뒤 — 공백과 `)` 만 올 수 있다.
+	// Right after `>`.
+	// `>` 바로 뒤.
 	partAngleEnd
-	// The text did not fit, so angle brackets are ordinary characters.
-	// 꼴에 안 맞았다 — 꺾쇠도 보통 글자다.
+	// An address without angle brackets.
+	// 꺾쇠 없는 주소.
+	partBare
+	// Spaces after the address: a title or `)` comes next.
+	// 주소 뒤의 공백 — 제목이나 `)` 가 올 차례다.
+	partGap
+	// Inside a title that quote closes.
+	// quote 로 닫는 제목 안.
+	partTitle
+	// After the title: only `)` may come.
+	// 제목 뒤 — `)` 만 올 수 있다.
+	partTitleEnd
+	// The text did not fit, so angle brackets and quotes are ordinary characters.
+	// 꼴에 안 맞았다 — 꺾쇠와 따옴표도 보통 글자다.
 	partPlain
 )
 
@@ -1241,8 +1257,8 @@ func wholeAddress(p []rune, start int) (address, bool) {
 	a := scanAddressAt(start, partLead)
 	found, ok := a.run(p)
 	if !ok && a.part != partPlain {
-		// An address in angle brackets that never ended.
-		// 끝내 안 끝난 꺾쇠 주소다.
+		// An angle bracket or a title that never ended.
+		// 끝내 안 끝난 꺾쇠 주소나 제목이다.
 		a = scanAddressAt(start, partPlain)
 		found, ok = a.run(p)
 	}
@@ -1270,19 +1286,69 @@ func (a *addressScan) run(p []rune) (found address, ok bool) {
 			// 꼴에 안 맞으면 next 는 partPlain 그대로다.
 			next := partPlain
 			space, live := c == ' ' || c == '\t', !a.escaped
-			switch {
-			case a.part == partLead && c == '<':
-				next, a.from = partAngle, a.j+1
-			case a.part == partAngle && live && c == '>':
-				next, a.to = partAngleEnd, a.j
-			case a.part == partAngle:
-				if c != '\n' && (!live || c != '<') {
+			switch a.part {
+			case partLead:
+				if space {
+					next = partLead
+				} else if c == '<' {
+					next, a.angled, a.from = partAngle, true, a.j+1
+				} else if c != '\n' {
+					a.part, a.from = partBare, a.j
+					continue
+				}
+			case partAngle:
+				if live && c == '>' {
+					next, a.to = partAngleEnd, a.j
+				} else if c != '\n' && (!live || c != '<') {
 					next = partAngle
 				}
-			case a.part == partAngleEnd && c == ')':
-				return address{from: a.from, to: a.to, closeAt: a.j, angled: true}, true
-			case space:
-				next = a.part
+			case partBare:
+				switch {
+				case c == '\n':
+				case space:
+					if a.to = a.j; a.depth == 0 {
+						next = partGap
+					}
+				case live && c == ')' && a.depth == 0:
+					// No title, so this is what the older rule reads too, unless spaces came first.
+					// 제목이 없으니 전부터 있던 규칙이 읽는 것과 같다 — 앞에 공백이 있었을 때만 빼고.
+					if a.from == a.start {
+						return a.plain(a.j), true
+					}
+				default:
+					if live && c == '(' {
+						a.depth++
+					} else if live && c == ')' {
+						a.depth--
+					}
+					if a.depth <= maxAddressDepth {
+						next = partBare
+					}
+				}
+			case partAngleEnd, partGap:
+				switch {
+				case space:
+					next = partGap
+				case a.angled && c == ')':
+					return a.found(), true
+				case a.part == partGap && (c == '"' || c == '\''):
+					next, a.quote = partTitle, c
+				case a.part == partGap && c == '(':
+					next, a.quote = partTitle, ')'
+				}
+			case partTitle:
+				if live && c == a.quote {
+					next = partTitleEnd
+				} else if c != '\n' && (!live || a.quote != ')' || c != '(') {
+					next = partTitle
+				}
+			case partTitleEnd:
+				if c == ')' {
+					return a.found(), true
+				}
+				if space {
+					next = partTitleEnd
+				}
 			}
 			if next == partPlain {
 				*a = scanAddressAt(a.start, partPlain)
@@ -1294,6 +1360,10 @@ func (a *addressScan) run(p []rune) (found address, ok bool) {
 		a.j++
 	}
 	return address{}, false
+}
+
+func (a *addressScan) found() address {
+	return address{from: a.from, to: a.to, closeAt: a.j, angled: a.angled}
 }
 
 // plainStep reads one rune by the older rule. It returns the `)` once it is known, else 0.

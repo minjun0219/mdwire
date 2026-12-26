@@ -42,9 +42,10 @@ const PIECES: &[&str] = &[
     // Addresses with parentheses: balanced, escaped, and cut short.
     // 괄호가 든 주소 — 짝이 맞는 것, 막은 것, 덜 온 것.
     "[w](https://a.com/A_(B))", "[w](https://a.com/A_(B)_c_(D))", "[u](https://a.com/u_(v)", "[e](https://a.com/\\(b\\))", "\\(", "\\)", "\\\\",
-    // Addresses in angle brackets: whole, and not fitting the form.
-    // 꺾쇠 주소 — 온전한 것, 꼴에 안 맞는 것.
-    "[g](<https://a.com/b c>)", "[g](<https://a.com/b)c>)", "[g](<g.md)", "[g](<https://a.com/g>h)",
+    // Addresses in angle brackets and titles: whole, cut short, and not fitting the form.
+    // 꺾쇠 주소와 제목 — 온전한 것, 덜 온 것, 꼴에 안 맞는 것.
+    "[g](<https://a.com/b c>)", "[g](<https://a.com/b)c> \"t\")", "[t](https://a.com/t \"제목\")", "[t](https://a.com/t_(u) '*t*')", "[t](https://a.com/t (t))",
+    "[g](<g.md)", "[g](<https://a.com/g>h)", "[t](https://a.com/t \"x)", "[t](https://a.com/t (x)", "\")",
     // Entity references, whole and cut short.
     // 엔티티 참조 — 온전한 것과 덜 온 것.
     "&lt;", "&gt;", "&amp;", "&nbsp;", "&#42;", "&#x5F;", "&#126;", "&#96;", "&copy;", "&l", "&#", "&#x", ";", "[q](https://a.com/?a=1&amp;b=2)",

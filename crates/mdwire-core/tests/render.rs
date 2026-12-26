@@ -2056,9 +2056,9 @@ fn a_blocked_scheme_with_parens_stays_text() {
 }
 
 /// Streaming waits only as long as the address can still change: a plain address goes out at its `)`, one with
-/// parentheses at the balancing `)` or the next space.
+/// parentheses at the balancing `)` or once the text after the next space is not a title.
 /// 스트리밍은 주소가 아직 바뀔 수 있는 동안만 기다린다 — 괄호 없는 주소는 `)` 에서, 괄호 든 주소는 짝이 맞는 `)`
-/// 나 다음 공백에서 나간다.
+/// 에서, 또는 다음 공백 뒤의 글이 제목이 아닐 때 나간다.
 #[test]
 fn streaming_waits_for_balanced_parens_only() {
     let out = |s: &str| {
@@ -2070,7 +2070,8 @@ fn streaming_waits_for_balanced_parens_only() {
     assert_eq!(out("[y](https://a.test/b)"), "<a href=\"https://a.test/b\">y</a>");
     assert_eq!(out("[y](https://a.test/b_(c)"), "");
     assert_eq!(out("[y](https://a.test/b_(c))"), "<a href=\"https://a.test/b_(c)\">y</a>");
-    assert_eq!(out("[y](https://a.test/b_(c) "), "<a href=\"https://a.test/b_(c\">y</a>");
+    assert_eq!(out("[y](https://a.test/b_(c) "), "");
+    assert_eq!(out("[y](https://a.test/b_(c) 뒤"), "<a href=\"https://a.test/b_(c\">y</a> 뒤");
 }
 
 /// Angle brackets are not part of the address. The address may hold spaces and any parenthesis, as in CommonMark.
@@ -2082,26 +2083,45 @@ fn angle_brackets_are_not_part_of_the_link_address() {
     assert_eq!(tg("[y](<https://a.test/b c>) 끝"), link("https://a.test/b%20c"));
     assert_eq!(tg("[y](<https://a.test/b)c>) 끝"), link("https://a.test/b)c"));
     assert_eq!(tg("[y](<https://a.test/\\<b\\>>) 끝"), link("https://a.test/&lt;b&gt;"));
-    assert_eq!(tg("[y]( <https://a.test/b> ) 끝"), link("https://a.test/b"));
+    assert_eq!(tg("[y]( <https://a.test/b> \"제목\" ) 끝"), link("https://a.test/b"));
     assert_eq!(one("[y](<https://a.test/b>)", Channel::SlackMrkdwn), "<https://a.test/b|y>");
     assert_eq!(one("[y](<https://a.test/b>)", Channel::Plain), "y (https://a.test/b)");
     assert_eq!(one("[y](<https://a.test/b>)", Channel::Html), "<p><a href=\"https://a.test/b\">y</a></p>");
 }
 
+/// A title is dropped where the channel has no place for one. Channels that read Markdown again get it as written.
+/// 제목은 둘 자리가 없는 채널에서 뺀다. 마크다운을 다시 읽는 채널에는 쓴 그대로 간다.
+#[test]
+fn link_titles_are_dropped() {
+    let b = "<a href=\"https://a.test/b\">y</a> 끝";
+    for title in ["\"제목\"", "'제목'", "(제목)", "\"a \\\" ) b\"", "\"*별* `코드` <b>\"", "\"\""] {
+        assert_eq!(tg(&format!("[y](https://a.test/b {title}) 끝")), b, "{title}");
+        assert_eq!(tg(&format!("![y](<https://a.test/b>  {title} ) 끝")), b, "{title}");
+        for channel in [Channel::SlackMarkdown, Channel::GithubMarkdown, Channel::NotionMarkdown, Channel::ObsidianMarkdown] {
+            for s in [format!("[y](https://a.test/b {title}) 끝"), format!("[y](<https://a.test/b c> {title}) 끝")] {
+                assert_eq!(one(&s, channel), s, "{channel:?}");
+            }
+        }
+    }
+    assert_eq!(tg("[y](https://a.test/b_(c) \"제목\")"), "<a href=\"https://a.test/b_(c)\">y</a>");
+}
+
 /// Text that does not fit the form is read as before, so what was a link stays one.
 /// 꼴에 안 맞으면 전처럼 읽는다 — 링크였던 것은 링크로 남는다.
 #[test]
-fn malformed_angle_brackets_are_read_as_before() {
+fn malformed_angle_brackets_and_titles_are_read_as_before() {
     assert_eq!(tg("[y](<https://a.test/b) 끝"), "<a href=\"&lt;https://a.test/b\">y</a> 끝");
     assert_eq!(tg("[y](<https://a.test/b>c) 끝"), "<a href=\"&lt;https://a.test/b&gt;c\">y</a> 끝");
+    assert_eq!(tg("[y](https://a.test/b \"제목) 끝"), "<a href=\"https://a.test/b &quot;제목\">y</a> 끝");
+    assert_eq!(tg("[y](https://a.test/b 'a' b) 끝"), "<a href=\"https://a.test/b 'a' b\">y</a> 끝");
     assert_eq!(tg("[y](https://a.test/b c) 끝"), "<a href=\"https://a.test/b c\">y</a> 끝");
 }
 
-/// The scheme is checked on the address alone, so angle brackets cannot hide a blocked one.
-/// 스킴은 주소만 놓고 본다 — 꺾쇠로 막힌 스킴을 숨길 수 없다.
+/// The scheme is checked on the address alone, so angle brackets or a title cannot hide a blocked one.
+/// 스킴은 주소만 놓고 본다 — 꺾쇠나 제목으로 막힌 스킴을 숨길 수 없다.
 #[test]
-fn a_blocked_scheme_stays_text_in_angle_brackets() {
-    for s in ["[x](<javascript:alert(1)>)", "[x](<javascript&#58;alert(1)>)", "![x](<javascript:alert(1)>)"] {
+fn a_blocked_scheme_stays_text_with_angle_brackets_or_a_title() {
+    for s in ["[x](<javascript:alert(1)>)", "[x](javascript:alert(1) \"t\")", "[x](<javascript&#58;alert(1)> 't')", "![x](<javascript:alert(1)>)"] {
         assert_eq!(one(s, Channel::Html), "<p>x (javascript:alert(1))</p>", "{s}");
     }
     assert!(!one("[x](<https://a.test/\" onclick=alert(1)>)", Channel::Html).contains("\" onclick"));
@@ -2116,11 +2136,11 @@ fn a_link_opener_inside_a_comment_stays_hidden() {
     assert_eq!(one("앞 <!-- [비밀 --><b x](u) c> 뒤", Channel::Plain), "앞  뒤");
 }
 
-/// Streaming holds the whole link until the angle bracket closes, and agrees with the whole document at every
-/// chunk size.
-/// 스트리밍은 꺾쇠가 닫힐 때까지 링크를 통째로 붙들고, 조각 크기와 상관없이 완성본과 같다.
+/// Streaming holds the whole link until the angle bracket or the title closes, and agrees with the whole
+/// document at every chunk size.
+/// 스트리밍은 꺾쇠나 제목이 닫힐 때까지 링크를 통째로 붙들고, 조각 크기와 상관없이 완성본과 같다.
 #[test]
-fn streaming_waits_for_angle_brackets() {
+fn streaming_waits_for_angle_brackets_and_titles() {
     let out = |s: &str| {
         let mut st = Streamer::new(Channel::TelegramHtml);
         let mut got = String::new();
@@ -2129,18 +2149,23 @@ fn streaming_waits_for_angle_brackets() {
     };
     assert_eq!(out("[y](<https://a.test/b)"), "");
     assert_eq!(out("[y](<https://a.test/b>)"), "<a href=\"https://a.test/b\">y</a>");
+    assert_eq!(out("[y](https://a.test/b \"a) b"), "");
+    assert_eq!(out("[y](https://a.test/b \"a) b\")"), "<a href=\"https://a.test/b\">y</a>");
 
     let whole = mdwire::Options { limit: Some(usize::MAX), ..Default::default() };
     for (piece, n) in [
-        ("[a](<https://a.test/b)c>) ", 3),
+        ("[a](<https://a.test/b)c> \"t\") ", 3),
         ("[a](<https://a.test)<b>x</b> ", 3),
         ("[a <b x](u) c> ", 3),
         ("<!--[a](u--><https://a) ", 3),
+        ("[a](u \"x) ", 20_000),
+        ("[a](u 'x) [a](u \"", 20_000),
         ("[a](<u) ", 20_000),
+        ("[a](u (x ", 20_000),
         ("[a](<u", 2_000),
         ("[a](u<b x ", 2_000),
     ] {
-        for tail in ["끝", ") 끝", ") [b](<c d>) 끝", ">) 끝"] {
+        for tail in ["끝", ") 끝", "\") [b](<c d>) 끝", ">) 끝"] {
             let s = format!("{}{tail}", piece.repeat(n));
             for channel in [Channel::Plain, Channel::GithubMarkdown] {
                 let want = mdwire::render_with(&s, channel, whole.clone()).parts.join("");

@@ -1123,8 +1123,8 @@ func unescapeAddress(url []rune, angled bool) []rune {
 // renderTarget 은 라벨이 line[from:to] 이고 주소가 a 인 링크나 이미지를 낸다.
 func (in *inline) renderTarget(line []rune, from, to int, a address, out *[]byte, v vocab, image bool) {
 	text := line[from:to]
-	// Channels that read Markdown again get everything between the parentheses as written.
-	// 마크다운을 다시 읽는 채널에는 괄호 안을 쓴 그대로 준다.
+	// Channels that read Markdown again get everything between the parentheses as written, title included.
+	// 마크다운을 다시 읽는 채널에는 괄호 안을 제목까지 쓴 그대로 준다.
 	url := line[to+2 : a.closeAt]
 	scratch := in.scratch[:0]
 	// Decoded before the scheme is checked, so `javascript&#58;` cannot slip past the allowlist.

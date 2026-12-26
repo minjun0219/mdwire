@@ -1047,8 +1047,8 @@ impl Inline {
     /// Renders the link or image whose label is `text` and whose address is `address`, both places in `line`.
     /// `line` 안의 라벨 `text` 와 주소 `address` 로 링크나 이미지를 낸다.
     fn render_target(&mut self, line: &[char], text: (usize, usize), address: Address, out: &mut String, v: &Vocab, image: bool) {
-        // Channels that read Markdown again get everything between the parentheses as written.
-        // 마크다운을 다시 읽는 채널에는 괄호 안을 쓴 그대로 준다.
+        // Channels that read Markdown again get everything between the parentheses as written, title included.
+        // 마크다운을 다시 읽는 채널에는 괄호 안을 제목까지 쓴 그대로 준다.
         let written = &line[text.1 + 2..address.close];
         let text = &line[text.0..text.1];
         let mut scratch = std::mem::take(&mut self.scratch);

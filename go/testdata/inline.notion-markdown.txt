@@ -124,3 +124,9 @@ ab**cd**
 [y](<https://a.test/b) 뒤 굵게 [y](<https://a.test/b>c) [y](https://a.test/b c) [y]( https://a.test/b ) 끝
 ----
  앞 <https://a)
+----
+[y](https://a.test/b "제목") [y](https://a.test/b_(c) '*제* 목') [y](https://a.test/b (제목)) ![y](<https://a.test/b c> "a \" ) b") 끝
+----
+[x](javascript:alert(1) "t") [x](<javascript&#58;alert(1)> "t") [**굵게**](https://a.test/b "t")
+----
+[y](https://a.test/b "제목) 뒤 [y](https://a.test/b 'a' b) 끝
