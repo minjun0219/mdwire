@@ -174,7 +174,43 @@ func (e *engine) feed(chunk string, s sink) {
 func (e *engine) preview(s sink) {
 	c := e.clone()
 	c.inline.preview = true
+	if e.v.previewHoldsTableHead() && e.tableHeadWaits() {
+		c.held, c.hasHeld = "", false
+		c.pending = c.pending[:0]
+		c.cr = false
+	}
 	c.finish(s)
+}
+
+// tableHeadWaits reports whether the input ends inside a line that may still become a table's
+// header: the `|` line itself, or the line after it while that line can still turn out to be the
+// delimiter row.
+//
+// tableHeadWaits 는 입력이 아직 표의 머리글이 될 수 있는 줄에서 끝났는가다. `|` 로 시작하는 줄
+// 자체이거나, 그 다음 줄이 아직 구분선이 될 수 있는 동안이다.
+func (e *engine) tableHeadWaits() bool {
+	if e.hasHeld {
+		for _, c := range e.pending {
+			if !isDelimiterChar(c) {
+				return false
+			}
+		}
+		line := string(e.pending)
+		want, got := len(splitCells(e.held)), len(splitCells(line))
+		// Cells are only ever added, so a row that already has too many cannot match. A row that
+		// already matches is drawn as a table by finish.
+		// 칸은 늘기만 하니 이미 넘친 줄은 맞을 수 없다. 이미 맞는 줄은 finish 가 표로 그린다.
+		return got < want || (got == want && !isDelimiterRow(line))
+	}
+	if e.lineOpen || e.state == stateFence || e.state == stateTable {
+		return false
+	}
+	for _, c := range e.pending {
+		if c != ' ' && c != '\t' {
+			return c == '|'
+		}
+	}
+	return false
 }
 
 // clone 은 깊은 복사다. 슬라이스를 나눠 쓰면 복제본의 finish 가 원본의 버퍼를 덮어쓴다.
@@ -1239,13 +1275,15 @@ func isDelimiterRow(line string) bool {
 		return false
 	}
 	for _, c := range t {
-		switch c {
-		case '-', ':', '|', ' ', '\t':
-		default:
+		if !isDelimiterChar(c) {
 			return false
 		}
 	}
 	return true
+}
+
+func isDelimiterChar(c rune) bool {
+	return c == '-' || c == ':' || c == '|' || c == ' ' || c == '\t'
 }
 
 type align int

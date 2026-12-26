@@ -230,6 +230,8 @@ impl Streamer {
     /// same place as `closeOpen`, but also draws what is being held back (open emphasis,
     /// table rows, code spans). This is the default when you redraw the whole message.
     /// It is a guess, so later chunks may change the shape. Check `revised()` after the end.
+    /// `slack-markdown` keeps a table's header line held until its delimiter row arrives, so the
+    /// result can be empty at first — do not send an empty message.
     ///
     /// ```js
     /// acc += s.push(chunk);

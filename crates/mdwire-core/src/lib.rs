@@ -423,6 +423,11 @@ impl Streamer {
     /// closes turns back into text. After finishing, [`Streamer::revised`] tells you whether the
     /// result differs from the last preview. Do not put it into the accumulated output itself.
     ///
+    /// [`Channel::SlackMarkdown`] is the exception: a table's header line stays held until its
+    /// delimiter row arrives, because Slack's `chat.update` rejects an edit that turns text into a
+    /// table. An answer that starts with a table therefore previews as an empty string at first —
+    /// do not send an empty message.
+    ///
     /// The cost is proportional to the size of the currently open block (the engine is cloned).
     /// Call it when drawing the screen, not on every chunk.
     ///

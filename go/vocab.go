@@ -130,6 +130,14 @@ func (v vocab) allowed(url string) bool {
 // 슬랙 markdown_text 는 표준 마크다운 표를 네이티브로 그린다. GitHub 은 GFM 표가 원래 문법이다.
 func (v vocab) tablesNative() bool { return v.isMarkdown() || v.isHTML() }
 
+// previewHoldsTableHead reports whether a preview holds a table's header line until the delimiter
+// row arrives. Slack's chat.update rejects an edit that turns a line already stored as text into a
+// table (block_mismatch, SPEC 8.3).
+//
+// previewHoldsTableHead 는 미리보기가 구분선이 올 때까지 표의 머리글 줄을 붙드는가다. 슬랙
+// chat.update 는 이미 글로 저장된 줄을 표로 바꾸는 편집을 거절한다(block_mismatch, SPEC 8.3).
+func (v vocab) previewHoldsTableHead() bool { return v.channel == SlackMarkdown }
+
 // xmlTables 는 표를 노션 <table> 로 내는가다. 파이프 표로 내면 칸 안의 | 가 칸을 가른다.
 func (v vocab) xmlTables() bool { return v.channel == NotionMarkdown }
 

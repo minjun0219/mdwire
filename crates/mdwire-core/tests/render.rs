@@ -1764,6 +1764,62 @@ fn preview_draws_what_push_holds() {
     assert_eq!(acc, render("앞 **굵게** `코드` 끝", Channel::TelegramHtml).concat());
 }
 
+/// Slack's `chat.update` rejects turning a line already stored as text into a table, so the
+/// `slack-markdown` preview must never draw a table's header line as text. Lines that turn out not
+/// to be a table still come out, and other channels draw the header right away.
+///
+/// 슬랙 `chat.update` 는 이미 글로 저장된 줄을 표로 바꾸지 못한다. 그래서 `slack-markdown` 미리보기는
+/// 표의 머리글 줄을 글로 그리면 안 된다. 표가 아닌 줄은 그대로 나오고, 다른 채널은 머리글을 바로 그린다.
+#[test]
+fn slack_preview_holds_the_table_header_until_the_delimiter_row() {
+    let frames = |channel: Channel, input: &str| -> Vec<String> {
+        let mut s = Streamer::new(channel);
+        let mut acc = String::new();
+        input
+            .chars()
+            .map(|c| {
+                s.push_into(c.encode_utf8(&mut [0; 4]), &mut acc);
+                format!("{acc}{}", s.preview())
+            })
+            .collect()
+    };
+    let table = "| 환경 | 재현 |\n|:--|---|\n| 운영 | 예 |\n";
+    for before in ["", "앞 문단\n\n", "앞 문단\n", "## 제목\n\n", "- 항목\n", "> 인용\n", "| a |\n|---|\n| 1 |\n\n"] {
+        for input in [format!("{before}{table}"), format!("{before}{table}").replace('\n', "\r\n")] {
+            let all = frames(Channel::SlackMarkdown, &input);
+            for f in &all {
+                assert!(!f.contains("환") || f.contains("| 환경 | 재현 |\n| --- | --- |"), "{input:?} → {f:?}");
+            }
+            assert_eq!(all.last().unwrap(), &render(&input, Channel::SlackMarkdown).concat());
+        }
+    }
+    let snap = |channel: Channel, input: &str| frames(channel, input).pop().unwrap();
+    // Held: the `|` line, and the next line while it can still be the delimiter row.
+    // 붙든다: `|` 줄, 그리고 다음 줄이 아직 구분선이 될 수 있는 동안.
+    for input in ["|", "  | a", "| a | b |", "| a | b |\r", "| a | b |\n", "| a | b |\n|", "| a | b |\n|---|", "| a | b |\n|:-"] {
+        assert_eq!(snap(Channel::SlackMarkdown, input), "", "{input:?}");
+        assert_ne!(snap(Channel::TelegramHtml, input), "", "{input:?}");
+    }
+    // Released: the next line cannot be a matching delimiter row.
+    // 푼다: 다음 줄이 맞는 구분선이 될 수 없다.
+    for input in ["|x| 는 절댓값\n다", "|x|\n|-|-", "| a | b |\n\n", "| a | b |\n- c", "| a | b |\n| c"] {
+        assert!(snap(Channel::SlackMarkdown, input).starts_with('|'), "{input:?}");
+    }
+    // A `|` line inside a code fence or a table body is not a header.
+    // 코드펜스와 표 본문의 `|` 줄은 머리글이 아니다.
+    assert!(snap(Channel::SlackMarkdown, "```\n| a").contains("| a"));
+    assert!(snap(Channel::SlackMarkdown, "| a |\n|---|\n| 본문").contains("본문"));
+    // Input that ends on a held line still comes out in full.
+    // 붙든 줄에서 입력이 끝나도 다 나온다.
+    let mut s = Streamer::new(Channel::SlackMarkdown);
+    let mut acc = String::new();
+    s.push_into("| a | b |\n|---", &mut acc);
+    assert_eq!(s.preview(), "");
+    s.finish_into(&mut acc);
+    assert_eq!(acc, "| a | b |\n|---");
+    assert!(s.revised());
+}
+
 /// **`revised` — 마지막 화면을 다시 그려야 하는가.** 소비자(텔레그램 편집)가 정할 수 있게
 /// 마지막 미리보기와 완성본이 다른지만 알려 준다.
 #[test]
