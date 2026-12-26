@@ -34,21 +34,16 @@ const SHAPES: &[&str] = &[
     "clippath", "mask", "lineargradient", "radialgradient", "stop",
 ];
 
-/// Drops every icon: an `<svg>` with its contents. One whose tags do not pair up, or that could run a script,
-/// stays, so that it is still reported.
-/// 아이콘, 곧 `<svg>` 를 속까지 버린다. 태그 짝이 안 맞거나 스크립트를 돌릴 수 있는 것은 남겨서 그대로 신고되게 한다.
+/// Drops every icon: an `<svg>` with its contents. Any other `<svg>` stays, so that it is still reported.
+/// 아이콘, 곧 `<svg>` 를 속까지 버린다. 아이콘이 아닌 `<svg>` 는 남겨서 그대로 신고되게 한다.
 pub(crate) fn drop_icons(html: &str) -> String {
     let ch: Vec<char> = html.chars().collect();
     let mut out = String::with_capacity(html.len());
     let mut i = 0;
     while i < ch.len() {
-        if let Some((name, false, end)) = tag_at(&ch, i) {
-            if name == "svg" {
-                if let Some(after) = close_of(&ch, end, "svg").filter(|&after| only_draws(&ch[i..after])) {
-                    i = after;
-                    continue;
-                }
-            }
+        if let Some(after) = icon_end(&ch, i) {
+            i = after;
+            continue;
         }
         out.push(ch[i]);
         i += 1;
@@ -56,30 +51,36 @@ pub(crate) fn drop_icons(html: &str) -> String {
     out
 }
 
-/// Whether every tag is a shape, is closed in order, and carries no event attribute.
-/// 태그가 모두 도형이고, 차례대로 닫혔고, 이벤트 속성이 하나도 없는가.
-fn only_draws(ch: &[char]) -> bool {
+/// Where the icon that starts at `at` ends, if one does. Every tag in it must be a shape without event attributes,
+/// and must be closed in order before the part ends.
+/// `at` 에서 시작하는 아이콘이 끝나는 자리. 아이콘이 아니면 없다. 안의 태그는 모두 이벤트 속성이 없는 도형이고, 조각이
+/// 끝나기 전에 차례대로 닫혀야 한다.
+fn icon_end(ch: &[char], at: usize) -> Option<usize> {
+    tag_at(ch, at).filter(|(name, ..)| name == "svg")?;
     let mut open: Vec<String> = Vec::new();
-    let mut i = 0;
-    while i < ch.len() {
+    let mut i = at;
+    while i < ch.len() && ch[i] != PART_SEPARATOR {
         let Some((name, closing, end)) = tag_at(ch, i) else {
             i += 1;
             continue;
         };
         let tag = tag_text(&ch[i..end]);
         if !SHAPES.contains(&name.as_str()) || attr_names(&tag).iter().any(|a| a.starts_with("on")) {
-            return false;
+            return None;
         }
         if closing {
             if open.pop() != Some(name) {
-                return false;
+                return None;
             }
         } else if !tag.ends_with("/>") {
             open.push(name);
         }
         i = end;
+        if open.is_empty() {
+            return Some(i);
+        }
     }
-    open.is_empty()
+    None
 }
 
 /// Takes the wrapper tags off and puts back the line breaks a code block draws with CSS.
@@ -160,10 +161,8 @@ fn tag_at(ch: &[char], at: usize) -> Option<(String, bool, usize)> {
     if ch[at] == '<' { parse_tag(ch, at) } else { None }
 }
 
-/// Where the text goes on after the tag that closes `name`, counting nested ones. Each part is a message of
-/// its own, so the search ends with the part.
-/// `name` 을 닫는 태그 다음 자리. 안에 겹친 같은 태그도 센다. 조각마다 따로 나가는 메시지라
-/// 조각이 끝나면 그만 찾는다.
+/// Where the text goes on after the tag that closes `name`, counting nested ones.
+/// `name` 을 닫는 태그 다음 자리. 안에 겹친 같은 태그도 센다.
 fn close_of(ch: &[char], from: usize, name: &str) -> Option<usize> {
     let mut depth = 1;
     let mut i = from;
@@ -206,8 +205,9 @@ mod tests {
 
     #[test]
     fn an_icon_goes_but_an_open_one_stays() {
-        assert_eq!(drop_icons("a<svg><g><path></path></g></svg>b"), "ab");
-        assert_eq!(drop_icons(r#"a<svg><path d=""/></svg>b"#), "ab");
+        for icon in ["a<svg><g><path></path></g></svg>b", "a<svg><path/></svg>b", "a<svg/>b", "a<svg><svg/></svg>b"] {
+            assert_eq!(drop_icons(icon), "ab");
+        }
         for broken in ["a<svg><path>b", "a<svg><g></svg>b", "a<svg><g><path></g></path></svg>b", "a<svg>\0</svg>b"] {
             assert_eq!(drop_icons(broken), broken);
         }
