@@ -9,7 +9,7 @@
 //! 브라우저 렌더러는 저자가 쓴 글 둘레에 상자, 버튼, 아이콘을 두를 수 있다. 원문에 없는 것들이라 그대로 채점하면
 //! 멀쩡한 화면도 깨진 것으로 보인다. 이 모듈은 화면 부품을 걷어 내고 글과 그 마크업을 남긴다.
 
-use crate::check::attr_names;
+use crate::check::{attr_names, attr_value};
 use crate::emphasis::parse_tag;
 
 /// Boxes. The edge of one is a break in the text, so it reads as a newline.
@@ -34,9 +34,9 @@ const SHAPES: &[&str] = &[
     "clippath", "mask", "lineargradient", "radialgradient", "stop",
 ];
 
-/// Drops every icon: an `<svg>` with its contents. One that never closes, or that could run a script, stays, so
-/// that it is still reported.
-/// 아이콘, 곧 `<svg>` 를 속까지 버린다. 닫히지 않았거나 스크립트를 돌릴 수 있는 것은 남겨서 그대로 신고되게 한다.
+/// Drops every icon: an `<svg>` with its contents. One whose tags do not pair up, or that could run a script,
+/// stays, so that it is still reported.
+/// 아이콘, 곧 `<svg>` 를 속까지 버린다. 태그 짝이 안 맞거나 스크립트를 돌릴 수 있는 것은 남겨서 그대로 신고되게 한다.
 pub(crate) fn drop_icons(html: &str) -> String {
     let ch: Vec<char> = html.chars().collect();
     let mut out = String::with_capacity(html.len());
@@ -56,23 +56,30 @@ pub(crate) fn drop_icons(html: &str) -> String {
     out
 }
 
-/// Whether every tag is a shape and none carries an event attribute.
-/// 태그가 모두 도형이고 이벤트 속성이 하나도 없는가.
+/// Whether every tag is a shape, is closed in order, and carries no event attribute.
+/// 태그가 모두 도형이고, 차례대로 닫혔고, 이벤트 속성이 하나도 없는가.
 fn only_draws(ch: &[char]) -> bool {
+    let mut open: Vec<String> = Vec::new();
     let mut i = 0;
     while i < ch.len() {
-        match tag_at(ch, i) {
-            Some((name, _, end)) => {
-                let tag = ch[i..end].iter().collect::<String>().to_ascii_lowercase();
-                if !SHAPES.contains(&name.as_str()) || attr_names(&tag).iter().any(|a| a.starts_with("on")) {
-                    return false;
-                }
-                i = end;
-            }
-            None => i += 1,
+        let Some((name, closing, end)) = tag_at(ch, i) else {
+            i += 1;
+            continue;
+        };
+        let tag = tag_text(&ch[i..end]);
+        if !SHAPES.contains(&name.as_str()) || attr_names(&tag).iter().any(|a| a.starts_with("on")) {
+            return false;
         }
+        if closing {
+            if open.pop() != Some(name) {
+                return false;
+            }
+        } else if !tag.ends_with("/>") {
+            open.push(name);
+        }
+        i = end;
     }
-    true
+    open.is_empty()
 }
 
 /// Takes the wrapper tags off and puts back the line breaks a code block draws with CSS.
@@ -107,46 +114,46 @@ pub(crate) fn unwrap(html: &str) -> String {
 
 /// Copies the inside of a `<pre>`, breaking the line after each line element.
 ///
-/// Highlighters give every line a `<span>` of its own and leave the break to CSS. The same `<span>` also colors
-/// single tokens, and a break there would split words. So a span counts as a line only when the outermost spans
-/// hold all of the text: a block colored token by token has spaces or newlines between its spans.
+/// Highlighters may give every line a `<span>` of its own and leave the break to CSS. The same `<span>` also colors
+/// single tokens, and a break there would split words, so only a span marked as a line counts.
 ///
 /// `<pre>` 의 속을 옮기면서 줄 요소마다 줄을 바꾼다.
 ///
-/// 하이라이터는 줄마다 `<span>` 을 두고 줄바꿈은 CSS 에 맡긴다. 같은 `<span>` 이 토큰 하나를 칠하는 데도 쓰여서,
-/// 거기서 줄을 바꾸면 낱말이 갈린다. 그래서 가장 바깥 span 들이 글자를 모두 담고 있을 때만 줄로 본다. 토큰마다
-/// 칠한 블록은 span 사이에 공백이나 줄바꿈이 있다.
+/// 하이라이터는 줄마다 `<span>` 을 두고 줄바꿈은 CSS 에 맡기기도 한다. 같은 `<span>` 이 토큰 하나를 칠하는 데도
+/// 쓰이고, 거기서 줄을 바꾸면 낱말이 갈리니 줄이라고 표시된 span 만 줄로 본다.
 fn push_code(ch: &[char], out: &mut String) {
-    let mut plain = String::with_capacity(ch.len());
-    let mut lines = String::with_capacity(ch.len());
-    let mut all_in_spans = true;
-    let mut depth = 0usize;
+    let mut open_lines: Vec<bool> = Vec::new();
     let mut i = 0;
     while i < ch.len() {
-        if let Some((name, closing, end)) = tag_at(ch, i) {
-            let boxed = BOXES.contains(&name.as_str());
-            if boxed {
-                plain.push('\n');
-                lines.push('\n');
-            } else {
-                plain.extend(&ch[i..end]);
-                lines.extend(&ch[i..end]);
-            }
-            if name == "span" {
-                depth = if closing { depth.saturating_sub(1) } else { depth + 1 };
-                if closing && depth == 0 {
-                    lines.push('\n');
-                }
-            }
-            i = end;
+        let Some((name, closing, end)) = tag_at(ch, i) else {
+            out.push(ch[i]);
+            i += 1;
             continue;
+        };
+        if BOXES.contains(&name.as_str()) {
+            out.push('\n');
+        } else {
+            out.extend(&ch[i..end]);
         }
-        all_in_spans &= depth > 0;
-        plain.push(ch[i]);
-        lines.push(ch[i]);
-        i += 1;
+        if name == "span" {
+            if !closing {
+                open_lines.push(is_line(&tag_text(&ch[i..end])));
+            } else if open_lines.pop() == Some(true) && ch.get(end) != Some(&'\n') {
+                out.push('\n');
+            }
+        }
+        i = end;
     }
-    out.push_str(if all_in_spans { &lines } else { &plain });
+}
+
+/// Whether a `<span>` says it is a line, by a `block` or `line` class.
+/// `<span>` 이 `block` 이나 `line` 클래스로 한 줄임을 알리는가.
+fn is_line(tag: &str) -> bool {
+    attr_value(tag, "class").is_some_and(|v| v.split_whitespace().any(|c| c == "block" || c == "line"))
+}
+
+fn tag_text(ch: &[char]) -> String {
+    ch.iter().collect::<String>().to_ascii_lowercase()
 }
 
 fn tag_at(ch: &[char], at: usize) -> Option<(String, bool, usize)> {
@@ -186,14 +193,21 @@ mod tests {
     }
 
     #[test]
-    fn colored_tokens_do_not_split_words() {
+    fn other_spans_in_code_add_no_breaks() {
         let html = "<pre><code><span>let</span> <span>foo</span><span>Bar</span>\n</code></pre>";
         assert_eq!(unwrap(html), html);
+        let adjacent = r#"<pre><code><span style="color:red">foo</span><span>Bar</span></code></pre>"#;
+        assert_eq!(unwrap(adjacent), adjacent);
+        let broken_already = "<pre><code><span class=\"line\">a</span>\n<span class=\"line\">b</span>\n</code></pre>";
+        assert_eq!(unwrap(broken_already), broken_already);
     }
 
     #[test]
     fn an_icon_goes_but_an_open_one_stays() {
         assert_eq!(drop_icons("a<svg><g><path></path></g></svg>b"), "ab");
-        assert_eq!(drop_icons("a<svg><path>b"), "a<svg><path>b");
+        assert_eq!(drop_icons(r#"a<svg><path d=""/></svg>b"#), "ab");
+        for broken in ["a<svg><path>b", "a<svg><g></svg>b", "a<svg><g><path></g></path></svg>b"] {
+            assert_eq!(drop_icons(broken), broken);
+        }
     }
 }

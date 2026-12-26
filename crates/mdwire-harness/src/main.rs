@@ -35,8 +35,8 @@ mdwire-check — 코퍼스 대조 + 구현 중립 불변식 채점
   --corpus <디렉토리>   코퍼스 케이스 디렉토리 (기본: corpus/cases)
   --scan <디렉토리>     .md 를 훑어 불변식만 잰다. 기대 출력은 보지 않는다
   --cmd \"<명령>\"        외부 구현을 채점한다. {channel} 은 채널 이름으로 치환된다
-  --ignore-wrappers     --cmd 의 출력에서 상자(div 등) · 버튼 · 아이콘을 빼고 불변식만 잰다.
-                        채널은 html(기본)과 email-html 만 된다
+  --ignore-wrappers     Read past boxes (div etc.), buttons and icons in the --cmd output and
+                        check the invariants only. Channels: html (default), email-html
   --channel <목록>      쉼표로 구분 (기본: telegram-html,slack-markdown,slack-mrkdwn,github-markdown,notion-markdown,obsidian-markdown,plain,html,email-html)
   -v, --verbose         통과한 것도 전부 찍는다
   -h, --help            이 도움말
@@ -93,7 +93,7 @@ fn run() -> Result<bool, String> {
     };
     if ignore_wrappers {
         if let Some(c) = channels.iter().find(|c| !matches!(c, Channel::Html | Channel::EmailHtml)) {
-            return Err(format!("--ignore-wrappers 는 html 과 email-html 만 된다: {}", c.name()));
+            return Err(format!("--ignore-wrappers only works with html and email-html, not {}", c.name()));
         }
     }
 
@@ -101,7 +101,7 @@ fn run() -> Result<bool, String> {
         Some(spec) => {
             Box::new(adapter::Command { wrappers: ignore_wrappers, ..adapter::Command::parse(spec)? })
         }
-        None if ignore_wrappers => return Err("--ignore-wrappers 는 --cmd 와 함께 쓴다".to_string()),
+        None if ignore_wrappers => return Err("--ignore-wrappers needs --cmd".to_string()),
         None => Box::new(adapter::Mdwire),
     };
 

@@ -114,9 +114,6 @@ pub fn check(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
 
 /// Like [`check`], but reads past the boxes, buttons and icons a browser renderer draws around the text. The
 /// other channels have no page parts and are scored as usual.
-///
-/// [`check`] 와 같지만 브라우저 렌더러가 글 둘레에 그리는 상자, 버튼, 아이콘을 빼고 읽는다. 다른 채널에는 화면
-/// 부품이 없으니 평소대로 잰다.
 pub fn check_ignoring_wrappers(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
     score(input, output, channel, matches!(channel, Channel::Html | Channel::EmailHtml))
 }
@@ -1167,7 +1164,7 @@ fn html_tags(output: &str, allowed: &[&str], wrappers: &[&str], out: &mut Vec<Fi
 }
 
 /// 태그에서 속성 하나의 값을 읽는다. 따옴표 안의 같은 글자에 속지 않도록 이름·값 순서대로 훑는다.
-fn attr_value(tag: &str, want: &str) -> Option<String> {
+pub(crate) fn attr_value(tag: &str, want: &str) -> Option<String> {
     let body = tag.trim_start_matches('<').trim_start_matches('/');
     let mut rest = &body[body.find(|c: char| c.is_whitespace() || c == '/' || c == '>').unwrap_or(body.len())..];
     loop {

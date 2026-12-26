@@ -24,8 +24,6 @@ pub trait Renderer {
     }
     /// Whether the output comes with page parts to read past. The expected output has none, so a renderer that
     /// says yes is scored on the invariants alone.
-    ///
-    /// 출력에 빼고 읽을 화면 부품이 있는가. 기대 출력에는 그런 것이 없으니, 그렇다고 답한 구현은 불변식만 잰다.
     fn has_wrappers(&self) -> bool {
         false
     }
