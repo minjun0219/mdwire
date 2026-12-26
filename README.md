@@ -262,6 +262,17 @@ mdwire-check --cmd "node convert.js --to {channel}"
 mdwire-check --scan ./some-directory-of-markdown   # invariants only, no expected output
 ```
 
+Browser renderers put boxes, buttons and icons around the text, and a plain run reports those as faults.
+`--ignore-wrappers` reads past them and checks the invariants only, without comparing against the expected output.
+It needs `--cmd` and works for `html` (the default) and `email-html`:
+
+```sh
+mdwire-check --cmd "node render.mjs" --ignore-wrappers
+```
+
+Emphasis is read from tags such as `<strong>`. Streamdown draws bold as a `<span>`, so pass it
+`components={{ strong: "strong" }}` in the script you score.
+
 ## Releasing
 
 Nobody edits the version by hand. When a merge to `main` changes what ships (the core, CLI,

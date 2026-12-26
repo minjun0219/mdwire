@@ -5,7 +5,7 @@
 //! 통과를 확인하는 테스트는 코어가 선 뒤 `corpus.rs` 가 맡는다.
 
 use mdwire::Channel;
-use mdwire_harness::adapter::FnRenderer;
+use mdwire_harness::adapter::{FnRenderer, Mdwire, Renderer};
 use mdwire_harness::corpus;
 use std::path::PathBuf;
 
@@ -51,4 +51,35 @@ fn scan_mode_needs_no_expected_output() {
     assert_eq!(outcomes.len(), 1);
     assert!(outcomes[0].compared.is_none(), "훑기 모드는 기대 출력을 보지 않는다");
     assert!(!outcomes[0].findings.is_empty(), "불변식은 그래도 재야 한다");
+}
+
+/// Our `html` output inside a box. `wrappers` is whether it says so.
+/// 우리 `html` 출력을 상자로 감싼 구현. `wrappers` 는 그 사실을 알리는지다.
+struct Boxed {
+    wrappers: bool,
+}
+
+impl Renderer for Boxed {
+    fn name(&self) -> String {
+        "boxed".into()
+    }
+    fn render(&self, input: &str, channel: Channel) -> Result<String, String> {
+        Mdwire.render(input, channel).map(|html| format!("<div>{html}</div>"))
+    }
+    fn has_wrappers(&self) -> bool {
+        self.wrappers
+    }
+}
+
+#[test]
+fn a_boxed_page_passes_only_when_wrappers_are_ignored() {
+    let run = |wrappers| {
+        let outcomes = corpus::run_corpus(&corpus_dir(), &Boxed { wrappers }, &[Channel::Html]).expect("실행");
+        corpus::summarize(&outcomes)
+    };
+    let ignoring = run(true);
+    assert!(ignoring.ok(), "{ignoring:?}");
+    assert_eq!(ignoring.compared, 0, "화면 부품이 있는 출력은 기대 출력과 대조하지 않는다");
+    let plain = run(false);
+    assert!(plain.findings > 0 && plain.mismatched > 0, "{plain:?}");
 }

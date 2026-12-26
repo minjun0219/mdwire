@@ -27,3 +27,4 @@ pub mod check;
 pub mod corpus;
 pub mod emphasis;
 pub mod mrkdwn;
+mod wrappers;
