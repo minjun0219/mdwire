@@ -1796,7 +1796,7 @@ fn slack_preview_holds_the_table_header_until_the_delimiter_row() {
     let snap = |channel: Channel, input: &str| frames(channel, input).pop().unwrap();
     // Held: the `|` line, and the next line while it can still be the delimiter row.
     // 붙든다: `|` 줄, 그리고 다음 줄이 아직 구분선이 될 수 있는 동안.
-    for input in ["|", "  | a", "| a | b |", "| a | b |\r", "| a | b |\n", "| a | b |\n|", "| a | b |\n|---|", "| a | b |\n|:-"] {
+    for input in ["|", "  | a", "| a | b |", "| a | b |\r", "| a | b |\n", "| a | b |\n|", "| a | b |\n|---|", "| a | b |\n|:-", "| a | b |\n\u{a0}", "| a | b |\n\u{a0}|-\u{a0}"] {
         assert_eq!(snap(Channel::SlackMarkdown, input), "", "{input:?}");
         assert_ne!(snap(Channel::TelegramHtml, input), "", "{input:?}");
     }

@@ -195,7 +195,9 @@ impl Engine {
     fn table_head_waits(&self) -> bool {
         if let Some(head) = &self.held {
             let line: String = self.pending.iter().collect();
-            if !line.chars().all(is_delimiter_char) {
+            // Trimmed the way `is_delimiter_row` trims, so a no-break space at either end does not release the head.
+            // `is_delimiter_row` 와 똑같이 다듬는다. 그래야 양 끝의 줄바꿈 없는 공백이 머리글을 풀지 않는다.
+            if !line.trim().chars().all(is_delimiter_char) {
                 return false;
             }
             let (want, got) = (split_cells(head).len(), split_cells(&line).len());

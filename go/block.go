@@ -190,12 +190,14 @@ func (e *engine) preview(s sink) {
 // 자체이거나, 그 다음 줄이 아직 구분선이 될 수 있는 동안이다.
 func (e *engine) tableHeadWaits() bool {
 	if e.hasHeld {
-		for _, c := range e.pending {
+		line := string(e.pending)
+		// Trimmed the way isDelimiterRow trims, so a no-break space at either end does not release the head.
+		// isDelimiterRow 와 똑같이 다듬는다. 그래야 양 끝의 줄바꿈 없는 공백이 머리글을 풀지 않는다.
+		for _, c := range strings.TrimSpace(line) {
 			if !isDelimiterChar(c) {
 				return false
 			}
 		}
-		line := string(e.pending)
 		want, got := len(splitCells(e.held)), len(splitCells(line))
 		// Cells are only ever added, so a row that already has too many cannot match. A row that
 		// already matches is drawn as a table by finish.

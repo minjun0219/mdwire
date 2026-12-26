@@ -131,7 +131,7 @@ func TestSlackPreviewHoldsTheTableHeaderUntilTheDelimiterRow(t *testing.T) {
 	}
 	// Held: the `|` line, and the next line while it can still be the delimiter row.
 	// 붙든다: `|` 줄, 그리고 다음 줄이 아직 구분선이 될 수 있는 동안.
-	for _, input := range []string{"|", "  | a", "| a | b |", "| a | b |\r", "| a | b |\n", "| a | b |\n|", "| a | b |\n|---|", "| a | b |\n|:-"} {
+	for _, input := range []string{"|", "  | a", "| a | b |", "| a | b |\r", "| a | b |\n", "| a | b |\n|", "| a | b |\n|---|", "| a | b |\n|:-", "| a | b |\n\u00a0", "| a | b |\n\u00a0|-\u00a0"} {
 		if got := snap(SlackMarkdown, input); got != "" {
 			t.Errorf("%q → %q", input, got)
 		}
