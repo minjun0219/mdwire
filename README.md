@@ -254,7 +254,7 @@ cargo run -p mdwire-harness --bin mdwire-check   # corpus + invariant scoring
 ```
 
 `mdwire-check` scores any implementation that reads stdin and writes stdout, so a port in
-another language can be measured with the same yardstick:
+another language can be measured with the same yardstick.
 
 To use it outside this repository, install it from GitHub. It is not on crates.io. The corpus is read from
 Cargo's copy of this repository, so pass `--corpus <dir>` if you move the binary to another machine:
