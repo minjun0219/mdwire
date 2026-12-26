@@ -10,6 +10,7 @@
 //! 모르게 몇 달을 간다(`DESIGN.md`).
 
 use crate::emphasis::{self, Mode, Span};
+use crate::wrappers;
 use std::collections::{HashMap, HashSet};
 use mdwire::{width::str_width, Channel};
 
@@ -108,6 +109,19 @@ pub const PART_SEPARATOR: char = '\0';
 
 /// 입력과 출력을 견줘 불변식 위반을 모은다.
 pub fn check(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
+    score(input, output, channel, false)
+}
+
+/// Like [`check`], but reads past the boxes, buttons and icons a browser renderer draws around the text. The
+/// other channels have no page parts and are scored as usual.
+///
+/// [`check`] 와 같지만 브라우저 렌더러가 글 둘레에 그리는 상자, 버튼, 아이콘을 빼고 읽는다. 다른 채널에는 화면
+/// 부품이 없으니 평소대로 잰다.
+pub fn check_ignoring_wrappers(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
+    score(input, output, channel, matches!(channel, Channel::Html | Channel::EmailHtml))
+}
+
+fn score(input: &str, output: &str, channel: Channel, ignore_wrappers: bool) -> Vec<Finding> {
     let mut findings = Vec::new();
 
     if !input.trim().is_empty() && output.trim().is_empty() {
@@ -129,6 +143,19 @@ pub fn check(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
     } else {
         (output, channel)
     };
+    // The tag rules read the page with its wrappers in place, so an unclosed `<div>` or an `onclick` on one is
+    // still caught. Every other rule reads the page with them taken off.
+    // 태그 규칙은 둘러싼 태그를 둔 채로 읽는다. 그래야 닫히지 않은 `<div>` 나 거기 붙은 `onclick` 을 잡는다. 나머지
+    // 규칙은 벗긴 것을 읽는다.
+    let (paged, unwrapped);
+    let (tagged, output) = if ignore_wrappers {
+        paged = wrappers::drop_icons(output);
+        unwrapped = wrappers::unwrap(&paged);
+        (paged.as_str(), unwrapped.as_str())
+    } else {
+        (output, output)
+    };
+    let wrapper_tags = if ignore_wrappers { wrappers::TAGS } else { &[] };
     let marked = tags_as_markers(output, channel);
     emphasis_range(input, &marked, channel, per_line, &mut findings);
     stray_markers(input, &marked, channel, &mut findings);
@@ -140,8 +167,8 @@ pub fn check(input: &str, output: &str, channel: Channel) -> Vec<Finding> {
     if let Some(allowed) = allowed {
         // **조각마다 따로 본다.** 조각 하나가 곧 메시지 하나다. 이어 붙여서 보면
         // 여는 태그와 닫는 태그가 서로 다른 메시지에 있어도 균형이 맞아 보인다.
-        for part in output.split(PART_SEPARATOR) {
-            html_tags(part, allowed, &mut findings);
+        for part in tagged.split(PART_SEPARATOR) {
+            html_tags(part, allowed, wrapper_tags, &mut findings);
         }
     }
     // **노션 표는 조각마다 온전해야 한다.** 분할기는 태그를 모르고 줄로 끊어서, 표 하나가 두 조각에
@@ -1054,7 +1081,7 @@ fn verbatim_chunks(input: &str) -> Vec<String> {
 }
 
 /// 연 태그를 닫았는가, 채널이 받는 태그만 썼는가, 글자로서의 `<`·`&` 를 이스케이프했는가.
-fn html_tags(output: &str, allowed: &[&str], out: &mut Vec<Finding>) {
+fn html_tags(output: &str, allowed: &[&str], wrappers: &[&str], out: &mut Vec<Finding>) {
     let ch: Vec<char> = output.chars().collect();
     let mut stack: Vec<String> = Vec::new();
     let mut i = 0;
@@ -1062,7 +1089,7 @@ fn html_tags(output: &str, allowed: &[&str], out: &mut Vec<Finding>) {
         match ch[i] {
             '<' => match emphasis::parse_tag(&ch, i) {
                 Some((name, closing, end)) => {
-                    if !allowed.contains(&name.as_str()) {
+                    if !allowed.contains(&name.as_str()) && !wrappers.contains(&name.as_str()) {
                         out.push(Finding {
                             rule: Rule::DisallowedTag,
                             detail: format!("채널이 받지 않는 태그: <{name}>"),
@@ -1400,6 +1427,47 @@ mod tests {
     }
 
     /// 목록 번호를 걷을 때 코드펜스 안의 `1.` 은 내용이라 남긴다.
+    /// A page the way Streamdown lays it out: boxes, icon buttons, a link drawn as a button, a `<span>` per line.
+    /// Streamdown 이 그리는 모양의 화면 — 상자, 아이콘 버튼, 버튼으로 그린 링크, 줄마다 `<span>`.
+    const WRAPPED_INPUT: &str =
+        "**굵게**와 [링크](https://a.test/p)를 쓴다\n\n| 가 | 나 |\n|---|---|\n| 1 | 2 |\n\n```js\nconst one\nreturn two\n```\n";
+    const WRAPPED: &str = concat!(
+        r#"<div class="space-y-4"><p><strong>굵게</strong>와 "#,
+        r#"<button data-href="https://a.test/p" type="button">링크</button>를 쓴다</p>"#,
+        r#"<div><div><button title="Copy table"><svg><path d="M0 0"></path></svg></button></div>"#,
+        "<table><thead><tr><th>가</th><th>나</th></tr></thead>",
+        "<tbody><tr><td>1</td><td>2</td></tr></tbody></table></div>",
+        r#"<div><div><span>js</span></div><pre><code><span class="block"><span>const one</span></span>"#,
+        r#"<span class="block"><span>return two</span></span></code></pre></div></div>"#,
+    );
+
+    #[test]
+    fn page_parts_are_read_past_only_when_asked() {
+        let ignoring = check_ignoring_wrappers(WRAPPED_INPUT, WRAPPED, Channel::Html);
+        assert!(ignoring.is_empty(), "{ignoring:?}");
+        let plain = check(WRAPPED_INPUT, WRAPPED, Channel::Html);
+        assert!(plain.iter().any(|f| f.rule == Rule::DisallowedTag));
+        assert!(plain.iter().any(|f| f.rule == Rule::TextLoss), "붙어 버린 코드 줄이 안 잡혔다");
+    }
+
+    #[test]
+    fn faults_inside_page_parts_are_still_caught() {
+        for (from, to, rule) in [
+            ("<strong>굵게</strong>", "굵게", Rule::EmphasisRange),
+            ("<strong>굵게</strong>", "**굵게**", Rule::StrayMarker),
+            ("return two", "", Rule::TextLoss),
+            ("<table>", "", Rule::TableMisaligned),
+            (r#"<div class="space-y-4">"#, r#"<div onclick="x()">"#, Rule::DisallowedTag),
+            ("<p>", "<script></script><p>", Rule::DisallowedTag),
+            ("</pre></div></div>", "</pre></div>", Rule::UnclosedTag),
+        ] {
+            let broken = WRAPPED.replacen(from, to, 1);
+            assert_ne!(broken, WRAPPED, "{from} 이 없다");
+            let found = check_ignoring_wrappers(WRAPPED_INPUT, &broken, Channel::Html);
+            assert!(found.iter().any(|f| f.rule == rule), "{from} → {to}: {found:?}");
+        }
+    }
+
     #[test]
     fn list_numbers_inside_fences_are_content() {
         assert_eq!(strip_list_numbers("1. 목록\n```text\n1. 첫 단계\n```\n"), "목록\n```text\n1. 첫 단계\n```\n");

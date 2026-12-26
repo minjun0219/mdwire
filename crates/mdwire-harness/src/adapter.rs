@@ -22,6 +22,13 @@ pub trait Renderer {
     fn stream(&self, _input: &str, _channel: Channel, _chunk: usize) -> Option<String> {
         None
     }
+    /// Whether the output comes with page parts to read past. The expected output has none, so a renderer that
+    /// says yes is scored on the invariants alone.
+    ///
+    /// 출력에 빼고 읽을 화면 부품이 있는가. 기대 출력에는 그런 것이 없으니, 그렇다고 답한 구현은 불변식만 잰다.
+    fn has_wrappers(&self) -> bool {
+        false
+    }
 }
 
 /// 이 저장소의 구현.
@@ -58,6 +65,8 @@ impl Renderer for Mdwire {
 pub struct Command {
     pub label: String,
     pub argv: Vec<String>,
+    /// `--ignore-wrappers`
+    pub wrappers: bool,
 }
 
 impl Command {
@@ -68,13 +77,17 @@ impl Command {
         if argv.is_empty() {
             return Err("--cmd 가 비었다".to_string());
         }
-        Ok(Self { label: argv[0].clone(), argv })
+        Ok(Self { label: argv[0].clone(), argv, wrappers: false })
     }
 }
 
 impl Renderer for Command {
     fn name(&self) -> String {
         self.label.clone()
+    }
+
+    fn has_wrappers(&self) -> bool {
+        self.wrappers
     }
 
     fn render(&self, input: &str, channel: Channel) -> Result<String, String> {

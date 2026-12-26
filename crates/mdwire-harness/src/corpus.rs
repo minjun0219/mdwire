@@ -90,6 +90,14 @@ fn normalize(s: &str) -> &str {
     s.trim_end_matches('\n')
 }
 
+fn invariants(renderer: &dyn Renderer, input: &str, output: &str, channel: Channel) -> Vec<Finding> {
+    if renderer.has_wrappers() {
+        check::check_ignoring_wrappers(input, output, channel)
+    } else {
+        check::check(input, output, channel)
+    }
+}
+
 pub fn run_case(case: &Case, renderer: &dyn Renderer, channel: Channel) -> Outcome {
     let mut outcome = Outcome {
         source: case.name.clone(),
@@ -100,9 +108,9 @@ pub fn run_case(case: &Case, renderer: &dyn Renderer, channel: Channel) -> Outco
     };
     match renderer.render(&case.input, channel) {
         Ok(actual) => {
-            outcome.findings = check::check(&case.input, &actual, channel);
+            outcome.findings = invariants(renderer, &case.input, &actual, channel);
             stream_findings(renderer, &case.input, channel, &actual, &mut outcome.findings);
-            if let Some(expected) = case.expected.get(channel.name()) {
+            if let Some(expected) = case.expected.get(channel.name()).filter(|_| !renderer.has_wrappers()) {
                 outcome.compared = Some(Compare {
                     matched: normalize(expected) == normalize(&actual),
                     expected: expected.clone(),
@@ -150,7 +158,7 @@ pub fn scan_dir(dir: &Path, renderer: &dyn Renderer, channels: &[Channel]) -> io
             };
             match renderer.render(&input, channel) {
                 Ok(actual) => {
-                    outcome.findings = check::check(&input, &actual, channel);
+                    outcome.findings = invariants(renderer, &input, &actual, channel);
                     stream_findings(renderer, &input, channel, &actual, &mut outcome.findings);
                 }
                 Err(e) => outcome.error = Some(e),
