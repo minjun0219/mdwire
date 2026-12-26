@@ -15,9 +15,12 @@ close the emphasis:
 ```
 
 Every CommonMark parser (micromark, markdown-it, lezer, GFM itself) leaves these asterisks as text, and when
-there are several on one line the pairs cross and the bold lands on the text between them. LLMs write this
-shape all the time. This page states the rule mdwire uses to read it and what each channel needs on output,
-so another parser can adopt the same behavior.
+there are several on one line the pairs cross and the bold lands on the text between them. In two sets of
+model-written Korean text, this shape made up 0.8% and 3.3% of bold spans and appeared in 2.6% and 10.5% of
+the texts that use bold ([data and limits](https://github.com/minjun0219/mdwire/blob/main/DESIGN.md), in Korean).
+
+This page states the rule mdwire uses to read it and what each channel needs on output, so another parser
+can adopt the same behavior.
 
 ## Why CommonMark refuses
 
