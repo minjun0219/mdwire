@@ -604,7 +604,7 @@ fn push_text(stack: &mut [Open], root: &mut String, s: &str) {
 /// 코어를 믿지 않는다.
 pub(crate) fn link_end(ch: &[char], at: usize) -> Option<usize> {
     let url = &ch[at + 2..];
-    if let Some(close) = angle_end(url) {
+    if let Some(close) = angle_or_title_end(url) {
         return Some(at + 2 + close + 1);
     }
     let mut depth = 0usize;
@@ -622,24 +622,52 @@ pub(crate) fn link_end(ch: &[char], at: usize) -> Option<usize> {
     url.iter().position(|&x| x == ')').map(|p| at + 2 + p + 1)
 }
 
-/// The `)` of an address in angle brackets, if `url` starts with one as CommonMark reads it.
-/// `url` 이 CommonMark 가 읽는 꺾쇠 주소로 시작하면 그 `)` 의 자리.
-fn angle_end(url: &[char]) -> Option<usize> {
+/// The `)` of an address in angle brackets or one with a title, if `url` starts with one as CommonMark reads it.
+/// `url` 이 CommonMark 가 읽는 꺾쇠 주소나 제목 붙은 주소로 시작하면 그 `)` 의 자리.
+fn angle_or_title_end(url: &[char]) -> Option<usize> {
     let spaces = |from: usize| from + url[from..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
-    let mut j = spaces(0);
-    if url.get(j) != Some(&'<') {
-        return None;
-    }
-    j += 1;
-    loop {
-        match *url.get(j)? {
-            '>' => break,
-            '<' | '\n' => return None,
-            '\\' if url.get(j + 1) != Some(&'\n') => j += 2,
-            _ => j += 1,
+    // The first unescaped `end` from `from`. An unescaped `stop` or a line break before it is a failure.
+    // `from` 부터 처음 나오는, 막지 않은 `end`. 그 앞에 막지 않은 `stop` 이나 줄바꿈이 있으면 실패다.
+    let closing = |from: usize, end: char, stop: char| {
+        let mut j = from;
+        loop {
+            match *url.get(j)? {
+                '\n' => return None,
+                '\\' if url.get(j + 1) != Some(&'\n') => j += 2,
+                c if c == end => return Some(j),
+                c if c == stop => return None,
+                _ => j += 1,
+            }
         }
-    }
-    let close = spaces(j + 1);
+    };
+    let start = spaces(0);
+    let angled = url.get(start) == Some(&'<');
+    let after = if angled {
+        closing(start + 1, '>', '<')? + 1
+    } else {
+        let mut depth = 0usize;
+        let mut j = start;
+        loop {
+            match *url.get(j)? {
+                ' ' | '\t' if depth == 0 => break j,
+                ' ' | '\t' | '\n' => return None,
+                '\\' if !matches!(url.get(j + 1), Some(' ' | '\t' | '\n')) => j += 1,
+                '(' if depth == 32 => return None,
+                '(' => depth += 1,
+                ')' => depth = depth.checked_sub(1)?,
+                _ => {}
+            }
+            j += 1;
+        }
+    };
+    let title = spaces(after);
+    let end = match url.get(title)? {
+        ')' if angled => return Some(title),
+        &quote @ ('"' | '\'') if title > after => closing(title + 1, quote, quote)?,
+        '(' if title > after => closing(title + 1, ')', '(')?,
+        _ => return None,
+    };
+    let close = spaces(end + 1);
     (url.get(close) == Some(&')')).then_some(close)
 }
 

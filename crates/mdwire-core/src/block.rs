@@ -1146,25 +1146,27 @@ enum LinkScan {
 /// How far the address after `](` has been read. The inline layer and streaming both read it here, so they cannot
 /// disagree.
 ///
-/// An address in angle brackets is read as in CommonMark: `(<address>)`. When the text does not fit that form it is
-/// read by the older rule ([`Part::Plain`]): the address ends at the `)` that balances its parentheses before the
-/// next space, or else at the first `)`, so a link with a missing `)` stays a link. `\(` and `\)` are not counted
-/// when balancing, but that first `)` may be an escaped one.
+/// An address in angle brackets and a title are read as in CommonMark: `(<address>)`, `(address "title")`. When
+/// the text does not fit that form it is read once more by the older rule ([`Part::Plain`]): the address ends at
+/// the `)` that balances its parentheses before the next space, or else at the first `)`, so a link with a
+/// missing `)` stays a link. `\(` and `\)` are not counted when balancing, but that first `)` may be an escaped
+/// one.
 ///
 /// `](` 뒤의 주소를 어디까지 읽었나. 인라인 층과 스트리밍이 모두 여기서 읽어서 둘이 갈릴 수 없다.
 ///
-/// 꺾쇠로 감싼 주소는 CommonMark 처럼 읽는다 — `(<주소>)`. 그 꼴에 안 맞으면 전부터 있던 규칙([`Part::Plain`])으로
-/// 읽는다. 다음 공백 전에 괄호 짝이 맞는 `)` 에서, 없으면 첫 `)` 에서 주소가 끝나서, `)` 가 빠진 링크도 링크로
-/// 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도 있다.
+/// 꺾쇠로 감싼 주소와 제목은 CommonMark 처럼 읽는다 — `(<주소>)`, `(주소 "제목")`. 그 꼴에 안 맞으면 전부터 있던
+/// 규칙([`Part::Plain`])으로 한 번 더 읽는다. 다음 공백 전에 괄호 짝이 맞는 `)` 에서, 없으면 첫 `)` 에서 주소가
+/// 끝나서, `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도 있다.
 #[derive(Clone, Copy)]
 pub(crate) struct AddressScan {
     start: usize,
     j: usize,
     part: Part,
-    /// The address, without angle brackets. `to` is set when it ends.
-    /// 꺾쇠를 뺀 주소. `to` 는 주소가 끝날 때 정해진다.
+    /// The address, without angle brackets and title. `to` is set when it ends.
+    /// 꺾쇠와 제목을 뺀 주소. `to` 는 주소가 끝날 때 정해진다.
     from: usize,
     to: usize,
+    angled: bool,
     depth: usize,
     /// The first `)`, or `None` if none was seen. Only [`Part::Plain`] uses it.
     /// 처음 나온 `)`. 아직 없으면 `None`. [`Part::Plain`] 에서만 쓴다.
@@ -1187,11 +1189,23 @@ enum Part {
     /// Inside `<…>`.
     /// `<…>` 안.
     Angle,
-    /// After `>`: only spaces and `)` may come.
-    /// `>` 뒤 — 공백과 `)` 만 올 수 있다.
+    /// Right after `>`.
+    /// `>` 바로 뒤.
     AngleEnd,
-    /// The text did not fit, so angle brackets are ordinary characters.
-    /// 꼴에 안 맞았다 — 꺾쇠도 보통 글자다.
+    /// An address without angle brackets.
+    /// 꺾쇠 없는 주소.
+    Bare,
+    /// Spaces after the address: a title or `)` comes next.
+    /// 주소 뒤의 공백 — 제목이나 `)` 가 올 차례다.
+    Gap,
+    /// Inside a title that this character closes.
+    /// 이 글자로 닫는 제목 안.
+    Title(char),
+    /// After the title: only `)` may come.
+    /// 제목 뒤 — `)` 만 올 수 있다.
+    TitleEnd,
+    /// The text did not fit, so angle brackets and quotes are ordinary characters.
+    /// 꼴에 안 맞았다 — 꺾쇠와 따옴표도 보통 글자다.
     Plain,
 }
 
@@ -1216,7 +1230,7 @@ const MAX_ADDRESS_DEPTH: usize = 32;
 
 impl AddressScan {
     fn at(start: usize, part: Part) -> Self {
-        Self { start, j: start, part, from: start, to: start, depth: 0, first: None, escaped: false, unbalanced: false }
+        Self { start, j: start, part, from: start, to: start, angled: false, depth: 0, first: None, escaped: false, unbalanced: false }
     }
 
     /// Reads the address at `start` when the whole line is there.
@@ -1225,8 +1239,8 @@ impl AddressScan {
         let scan = match Self::at(start, Part::Lead).run(p) {
             Ok(address) => return Some(address),
             Err(scan) if scan.part == Part::Plain => scan,
-            // An address in angle brackets that never ended.
-            // 끝내 안 끝난 꺾쇠 주소다.
+            // An angle bracket or a title that never ended.
+            // 끝내 안 끝난 꺾쇠 주소나 제목이다.
             Err(_) => match Self::at(start, Part::Plain).run(p) {
                 Ok(address) => return Some(address),
                 Err(scan) => scan,
@@ -1251,19 +1265,55 @@ impl AddressScan {
                 let space = matches!(c, ' ' | '\t');
                 let live = !self.escaped;
                 let next = match self.part {
+                    _ if c == '\n' => None,
+                    Part::Lead if space => Some(Part::Lead),
                     Part::Lead if c == '<' => {
+                        self.angled = true;
                         self.from = self.j + 1;
                         Some(Part::Angle)
+                    }
+                    Part::Lead => {
+                        self.from = self.j;
+                        self.part = Part::Bare;
+                        continue;
                     }
                     Part::Angle if live && c == '>' => {
                         self.to = self.j;
                         Some(Part::AngleEnd)
                     }
-                    Part::Angle => (c != '\n' && (!live || c != '<')).then_some(Part::Angle),
-                    Part::AngleEnd if c == ')' => {
-                        return Ok(Address { from: self.from, to: self.to, close: self.j, angled: true });
+                    Part::Angle => (!live || c != '<').then_some(Part::Angle),
+                    Part::Bare if space => {
+                        self.to = self.j;
+                        (self.depth == 0).then_some(Part::Gap)
                     }
-                    part => space.then_some(part),
+                    Part::Bare if live && c == ')' && self.depth == 0 => {
+                        // No title, so this is what the older rule reads too, unless spaces came first.
+                        // 제목이 없으니 전부터 있던 규칙이 읽는 것과 같다 — 앞에 공백이 있었을 때만 빼고.
+                        if self.from == self.start {
+                            return Ok(self.plain(self.j));
+                        }
+                        None
+                    }
+                    Part::Bare => {
+                        match c {
+                            '(' if live => self.depth += 1,
+                            ')' if live => self.depth -= 1,
+                            _ => {}
+                        }
+                        (self.depth <= MAX_ADDRESS_DEPTH).then_some(Part::Bare)
+                    }
+                    Part::AngleEnd | Part::Gap if space => Some(Part::Gap),
+                    Part::AngleEnd | Part::Gap if self.angled && c == ')' => return Ok(self.found()),
+                    Part::Gap => match c {
+                        '"' | '\'' => Some(Part::Title(c)),
+                        '(' => Some(Part::Title(')')),
+                        _ => None,
+                    },
+                    Part::Title(end) if live && c == end => Some(Part::TitleEnd),
+                    Part::Title(end) => (!live || end != ')' || c != '(').then_some(self.part),
+                    Part::TitleEnd if space => Some(Part::TitleEnd),
+                    Part::TitleEnd if c == ')' => return Ok(self.found()),
+                    Part::AngleEnd | Part::TitleEnd | Part::Plain => None,
                 };
                 let Some(next) = next else {
                     self = Self::at(self.start, Part::Plain);
@@ -1275,6 +1325,10 @@ impl AddressScan {
             self.j += 1;
         }
         Err(self)
+    }
+
+    fn found(&self) -> Address {
+        Address { from: self.from, to: self.to, close: self.j, angled: self.angled }
     }
 
     /// One character by the older rule. Returns the `)` once it is known.

@@ -124,3 +124,9 @@ b</strong></p>
 <p>y (&lt;https://a.test/b) 뒤 <b>굵게</b> y (&lt;https://a.test/b&gt;c) <a href="https://a.test/b c">y</a> <a href=" https://a.test/b ">y</a> 끝</p>
 ----
 <p><b> 앞 &lt;https://a)</b></p>
+----
+<p><a href="https://a.test/b">y</a> <a href="https://a.test/b_(c)">y</a> <a href="https://a.test/b">y</a> <a href="https://a.test/b%20c">y</a> 끝</p>
+----
+<p>x (javascript:alert(1)) x (javascript:alert(1)) <a href="https://a.test/b"><strong>굵게</strong></a></p>
+----
+<p><a href="https://a.test/b &quot;제목">y</a> 뒤 <a href="https://a.test/b 'a' b">y</a> 끝</p>
