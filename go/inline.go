@@ -50,8 +50,9 @@ type inline struct {
 	targetDepth uint8
 	// 실제로 내보낼 <a> 안의 라벨을 렌더하는가. <a> 안에 <a>를 만들 수 없다.
 	inAnchor bool
-	// `[`가 든 줄의 대괄호·주소 색인(indexLinks). 비우기만 하고 재사용한다.
-	links []linkBounds
+	// The bracket index of a line with a `[` in it (indexLinks). Cleared and reused.
+	// `[`가 든 줄의 대괄호 색인(indexLinks). 비우기만 하고 재사용한다.
+	links []int
 	open  []openMark
 	// 지금 몇 번째 줄인가. 막힌 여는 마커는 같은 줄에서만 짝을 맺는다.
 	line uint32
@@ -187,9 +188,9 @@ func (in *inline) render(line []rune, out *[]byte, v vocab) {
 				links = indexLinks(line, links)
 				indexed = true
 			}
-			if t0, t1, u0, u1, ok := findLink(line, i+1, links); ok {
-				in.renderImage(line[t0:t1], line[u0:u1], out, v)
-				i = u1 + 1
+			if end, a, ok := findLink(line, i+1, links); ok {
+				in.renderTarget(line, i+2, end, a, out, v, true)
+				i = a.closeAt + 1
 				continue
 			}
 		}
@@ -213,9 +214,9 @@ func (in *inline) render(line []rune, out *[]byte, v vocab) {
 				links = indexLinks(line, links)
 				indexed = true
 			}
-			if t0, t1, u0, u1, ok := findLink(line, i, links); ok {
-				in.renderLink(line[t0:t1], line[u0:u1], out, v)
-				i = u1 + 1
+			if end, a, ok := findLink(line, i, links); ok {
+				in.renderTarget(line, i+1, end, a, out, v, false)
+				i = a.closeAt + 1
 				continue
 			}
 		}
@@ -1086,43 +1087,50 @@ func (in *inline) angle(line []rune, i int, out *[]byte, v vocab) int {
 	return closeAt + 1
 }
 
-func (in *inline) renderLink(text, url []rune, out *[]byte, v vocab) {
-	in.renderTarget(text, url, out, v, false)
-}
-
-func (in *inline) renderImage(alt, url []rune, out *[]byte, v vocab) {
-	in.renderTarget(alt, url, out, v, true)
-}
-
-// unescapeParens drops the backslash of `\(` and `\)` in a link address, for channels that do not read Markdown
-// again. A `\\` pair is kept as it is, so its second half does not escape what follows. url itself is returned
-// when there is no backslash.
+// unescapeAddress writes a link address for channels that do not read Markdown again: `\(` and `\)` lose the
+// backslash. A `\\` pair is kept as it is, so its second half does not escape what follows. Inside angle brackets
+// (angled), `\<` and `\>` lose it too, and spaces are written as `%20`. url itself is returned when it has no
+// backslash and, inside angle brackets, no space.
 //
-// unescapeParens 는 링크 주소에서 `\(` 와 `\)` 의 역슬래시를 뗀다 — 마크다운을 다시 읽지 않는 채널용이다. `\\` 는
-// 둘 다 그대로 둔다 — 뒤쪽 것이 다음 글자를 막는 것으로 읽히지 않게. 역슬래시가 없으면 url 을 그대로 돌려준다.
-func unescapeParens(url []rune) []rune {
-	if indexRune(url, '\\') < 0 {
+// unescapeAddress 는 마크다운을 다시 읽지 않는 채널에 쓸 링크 주소다. `\(` 와 `\)` 의 역슬래시를 뗀다. `\\` 는 둘 다
+// 그대로 둔다 — 뒤쪽 것이 다음 글자를 막는 것으로 읽히지 않게. 꺾쇠 안의 주소(angled)는 `\<` 와 `\>` 의 역슬래시도
+// 떼고, 공백을 `%20` 으로 쓴다. 역슬래시가 없고 꺾쇠 안이면 공백도 없을 때는 url 을
+// 그대로 돌려준다.
+func unescapeAddress(url []rune, angled bool) []rune {
+	if indexRune(url, '\\') < 0 && (!angled || indexRune(url, ' ') < 0) {
 		return url
 	}
-	out := make([]rune, 0, len(url))
+	out := make([]rune, 0, len(url)+8)
 	for i := 0; i < len(url); i++ {
 		if url[i] == '\\' && i+1 < len(url) {
 			i++
-			if url[i] != '(' && url[i] != ')' {
+			switch c := url[i]; {
+			case c == '(' || c == ')' || (angled && (c == '<' || c == '>')):
+			default:
 				out = append(out, '\\')
 			}
+		}
+		if angled && url[i] == ' ' {
+			out = append(out, '%', '2', '0')
+			continue
 		}
 		out = append(out, url[i])
 	}
 	return out
 }
 
-func (in *inline) renderTarget(text, url []rune, out *[]byte, v vocab, image bool) {
+// renderTarget renders the link or image whose label is line[from:to] and whose address is a.
+// renderTarget 은 라벨이 line[from:to] 이고 주소가 a 인 링크나 이미지를 낸다.
+func (in *inline) renderTarget(line []rune, from, to int, a address, out *[]byte, v vocab, image bool) {
+	text := line[from:to]
+	// Channels that read Markdown again get everything between the parentheses as written.
+	// 마크다운을 다시 읽는 채널에는 괄호 안을 쓴 그대로 준다.
+	url := line[to+2 : a.closeAt]
 	scratch := in.scratch[:0]
 	// Decoded before the scheme is checked, so `javascript&#58;` cannot slip past the allowlist.
 	// 스킴을 보기 전에 푼다 — `javascript&#58;` 가 허용 목록을 빠져나가지 못하게.
 	if v.decodesEntities() {
-		url = decodeEntities(unescapeParens(url))
+		url = decodeEntities(unescapeAddress(line[a.from:a.to], a.angled))
 	}
 	href := string(url)
 	loads := image && v.loadsImage(href)
@@ -1166,76 +1174,34 @@ func (in *inline) renderTarget(text, url []rune, out *[]byte, v vocab, image boo
 
 const maxTargetDepth uint8 = 32
 
-// maxAddressDepth is how deep parentheses may nest in an address. Past this they count as unbalanced. Streaming
-// reads an unbalanced word again for every link in it, and each of those links is one level deeper, so without
-// a limit a long word of cut links takes O(n²).
+// indexLinks finds the bracket pairs that a `(` follows in a single backward pass: the slot of each `[` holds its
+// `]`, or the line length if it opens no link. It does not scan again for every unpaired `[`. The slot of each `]`
+// links to the next `]`, so brackets are paired without a separate stack. A `(` with no `)` after it is left out,
+// so the address is never looked for in vain.
 //
-// maxAddressDepth 는 주소 안의 괄호가 겹칠 수 있는 깊이다. 이보다 깊으면 짝이 안 맞는 것으로 친다. 스트리밍은
-// 짝이 안 맞는 낱말을 그 안의 링크마다 다시 읽는데, 뒤의 링크일수록 한 겹씩 깊어진다. 한도가 없으면 잘린 링크가
-// 이어진 긴 낱말에서 O(n²)이 된다.
-const maxAddressDepth = 32
-
-type linkBounds struct{ bracket, paren int }
-
-// indexLinks records the bracket pairs and the end of the address after each one in links, in a single backward
-// pass. It does not scan again for every unpaired `[`. The bracket field of each `]` links to the next `]`, so
-// brackets are paired without a separate stack.
-//
-// The address ends at the `)` that balances its parentheses before the next space, as in CommonMark
-// (`/A_(B)`). If there is none, it ends at the first `)`, so a link with a missing `)` stays a link. `\(` and
-// `\)` are not counted when balancing, but that first `)` may be an escaped one. addressScan follows
-// the same rule while streaming.
-//
-// indexLinks 는 대괄호 짝과 그 뒤 주소의 끝을 역순 한 번으로 links 에 색인한다. 짝 없는 `[` 마다 다시 훑지 않는다.
-// `]` 의 bracket 으로 다음 `]` 를 이어 별도 스택 없이 짝을 맞춘다.
-//
-// 주소는 다음 공백 전에 괄호 짝이 맞는 `)` 에서 끝난다 — CommonMark 와 같다(`/A_(B)`). 그런 `)` 가 없으면 첫
-// `)` 에서 끝나서, `)` 가 빠진 링크도 링크로 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도
-// 있다. 스트리밍 중에는 addressScan 이 같은 규칙을 따른다.
-func indexLinks(line []rune, links []linkBounds) []linkBounds {
+// indexLinks 는 뒤에 `(` 가 오는 대괄호 짝을 역순 한 번으로 찾는다. `[` 자리에는 짝이 되는 `]` 를, 링크를 열지
+// 않으면 줄 길이를 적는다. 짝 없는 `[` 마다 다시 훑지 않는다. `]` 자리마다 다음 `]` 를 이어 별도 스택 없이 짝을
+// 맞춘다. 뒤에 `)` 가 없는 `(` 는 빼서, 주소를 헛되이 찾지 않는다.
+func indexLinks(line []rune, links []int) []int {
 	missing := len(line)
 	links = slices.Grow(links[:0], len(line))[:len(line)]
 	closeAt := missing
-	// first is the first `)` to the right. open is the nearest unmatched `)` of this word, and the slot of each
-	// `)` holds the one after it and how deep the pairs inside it nest, so no separate stack is needed. The slot
-	// of `(` holds the address end.
-	// first 는 오른쪽의 첫 `)` 다. open 은 이 낱말에서 가장 가까운 짝 없는 `)` 고, `)` 자리마다 그다음 것과 그
-	// 안의 짝이 몇 겹인지 적어 두어 별도 스택이 없다. `(` 자리에는 주소의 끝을 적는다.
-	first, open := missing, missing
+	last := len(line) - 1
+	for last > 0 && line[last] != ')' {
+		last--
+	}
 	for i := len(line) - 1; i >= 0; i-- {
-		links[i] = linkBounds{missing, missing}
+		links[i] = missing
 		switch line[i] {
-		case ' ', '\t', '\n':
-			open = missing
-		case ')':
-			first = i
-			if !escapedAt(line, i) {
-				links[i] = linkBounds{open, 0}
-				open = i
-			}
-		case '(':
-			links[i].paren = first
-			if open < missing {
-				if links[open].paren <= maxAddressDepth {
-					links[i].paren = open
-				}
-				if !escapedAt(line, i) {
-					depth := links[open].paren + 1
-					open = links[open].bracket
-					if open < missing {
-						links[open].paren = max(links[open].paren, depth)
-					}
-				}
-			}
 		case ']':
-			links[i].bracket = closeAt
+			links[i] = closeAt
 			closeAt = i
 		case '[':
 			if closeAt < missing {
 				end := closeAt
-				closeAt = links[end].bracket
-				if end+1 < len(line) && line[end+1] == '(' && links[end+1].paren < missing {
-					links[i] = linkBounds{end, links[end+1].paren}
+				closeAt = links[end]
+				if end+1 < last && line[end+1] == '(' {
+					links[i] = end
 				}
 			}
 		}
@@ -1243,13 +1209,15 @@ func indexLinks(line []rune, links []linkBounds) []linkBounds {
 	return links
 }
 
-// findLink 는 한 줄 안의 `[텍스트](url)`을 색인에서 찾는다(SPEC 8절).
-func findLink(line []rune, at int, links []linkBounds) (t0, t1, u0, u1 int, ok bool) {
-	b := links[at]
-	if b.bracket >= len(line) {
-		return 0, 0, 0, 0, false
+// findLink looks up `[text](url)` in the index, within one line (SPEC section 8). end is where the `]` is.
+//
+// findLink 는 한 줄 안의 `[텍스트](url)`을 색인에서 찾는다(SPEC 8절). end 는 `]` 의 자리다.
+func findLink(line []rune, at int, links []int) (end int, a address, ok bool) {
+	if end = links[at]; end == len(line) {
+		return 0, address{}, false
 	}
-	return at + 1, b.bracket, b.bracket + 2, b.paren, true
+	a, ok = wholeAddress(line, end+2)
+	return end, a, ok
 }
 
 // wikilinkLen 은 `[[` 로 시작하는 s 에서 위키링크의 길이(`]]` 까지)다. 같은 줄 안에서 닫혀야 하고,

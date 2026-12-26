@@ -116,3 +116,11 @@ b</strong></p>
 <p><a href="https://a.test/b_(c">y</a> 뒤 (괄호) <a href="https://a.test/b_(c">y</a>를 보면 (참고) x (javascript:alert(1)) x (javascript:alert(1))</p>
 ----
 <p>y (u(((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))) y (u((((((((((((((((((((((((((((((((()))))))))))))))))))))))))))))))))) y (u(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)) 끝</p>
+----
+<p><a href="https://a.test/b%20c">y</a> <a href="https://a.test/b)c">y</a> <a href="https://a.test/&lt;b&gt;(c)">y</a> <a href="https://a.test/b.png">y</a> y <a href="https://a.test/b">y</a> 끝</p>
+----
+<p>x (javascript:alert(1)) x (javascript:alert(1)) <a href="https://a.test/b"><strong>굵게</strong></a></p>
+----
+<p>y (&lt;https://a.test/b) 뒤 <b>굵게</b> y (&lt;https://a.test/b&gt;c) <a href="https://a.test/b c">y</a> <a href=" https://a.test/b ">y</a> 끝</p>
+----
+<p><b> 앞 &lt;https://a)</b></p>

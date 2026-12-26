@@ -19,7 +19,7 @@
 //!
 //! 나머지는 전부 흘려보낸다.
 
-use crate::inline::{closed_entity_tail, entity_tail, is_known_tag, known_tag_prefix, Inline, MAX_ADDRESS_DEPTH};
+use crate::inline::{closed_entity_tail, entity_tail, is_known_tag, known_tag_prefix, Inline};
 use crate::sink::Sink;
 use crate::vocab::{Emph, Vocab};
 use crate::width::str_width;
@@ -922,8 +922,23 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo, v: &Vocab) -> usize {
         let Some((at, kind)) = open else {
             // 이스케이프된 `\<` 는 글자다 — 인라인 층이 역슬래시와 함께 먹는다. 붙들면 `>` 가 없는
             // 긴 줄이 줄 끝까지 안 나간다. `\\<` 의 `<` 는 다시 태그 후보다(역슬래시 개수가 짝수).
+            let in_span = memo.span.is_some_and(|(_, end)| i < end);
+            if c == '<' && !in_span && !escaped(p, i) && p[i..k].starts_with(&['<', '!', '-', '-']) {
+                // A comment before `k` has closed. A `[` in it opens no link, and a cut inside it would let the
+                // comment out as text.
+                // `k` 앞의 주석은 닫혔다. 그 안의 `[` 는 링크를 열지 않고, 그 안에서 끊으면 주석이 글자로 나간다.
+                if let Some(end) = p[i + 4..k].windows(3).position(|w| w == ['-', '-', '>']) {
+                    i += 4 + end + 3;
+                    continue;
+                }
+            }
             if c == '<' && !escaped(p, i) {
                 open = Some((i, Angle::Unsure));
+            } else if c == '[' && !in_span {
+                // Links before `k` have already closed above, unless a comment inside one moved `k` back.
+                // `k` 앞의 링크는 위에서 이미 닫혔다 — 링크 안의 주석이 `k` 를 당긴 때만 빼고.
+                let end = link_end_from(&p[i..k], LinkScan::Bracket { j: 1, depth: 0 }).unwrap_or(k - i);
+                memo.span = Some((i, i + end));
             }
             i += 1;
             continue;
@@ -956,7 +971,9 @@ fn safe_cut(p: &[char], memo: &mut HoldMemo, v: &Vocab) -> usize {
     memo.angles = i;
     memo.angle = open;
     if let Some((at, _)) = open {
-        k = k.min(at);
+        // A `<` inside a link holds the whole link. Cut there, `[text](` would go out as text.
+        // 링크 안의 `<` 는 링크를 통째로 붙든다. 거기서 끊으면 `[글](` 가 글자로 나간다.
+        k = k.min(memo.span.filter(|&(from, end)| from < at && at < end).map_or(at, |(from, _)| from));
     }
     // An entity reference cut in half (`&l` / `t;`) is held until it closes or cannot be one. If something was
     // already held above, the text before it ends at `[` or `<`, which no reference contains.
@@ -1055,6 +1072,9 @@ pub(crate) struct HoldMemo {
     angles: usize,
     /// `>` 를 기다리며 붙든 `<` 의 자리와 그것이 될 수 있는 것.
     angle: Option<(usize, Angle)>,
+    /// The last bracketed text the angle scan met, link address included: where it starts and ends.
+    /// 태그 찾기가 마지막으로 만난 대괄호 — 링크면 주소까지다. 시작과 끝 자리.
+    span: Option<(usize, usize)>,
 }
 
 /// 붙든 `<` 가 무엇이 될 수 있나([`safe_cut`]).
@@ -1101,6 +1121,7 @@ impl HoldMemo {
         self.comment = self.comment.and_then(|(at, f)| at.checked_sub(n).map(|at| (at, f)));
         self.angle = self.angle.and_then(|(at, a)| at.checked_sub(n).map(|at| (at, a)));
         self.angles = self.angles.saturating_sub(n);
+        self.span = self.span.and_then(|(from, end)| from.checked_sub(n).map(|from| (from, end - n)));
         // 무엇이든 나갔으면 이 줄은 이미 글이 있다 — 남은 것이 줄 첫머리가 아니다.
         if n > 0 {
             self.not_tags = true;
@@ -1122,65 +1143,165 @@ enum LinkScan {
     Address(AddressScan),
 }
 
-/// How far the address after `](` has been read. The rule is the one in `inline.rs` `index_links`: the `)` that
-/// balances the parentheses before the next space, or else the first `)`. Only an address with a parenthesis in
-/// it waits for more than its first `)`, and never past the next space.
+/// How far the address after `](` has been read. The inline layer and streaming both read it here, so they cannot
+/// disagree.
 ///
-/// `](` 뒤의 주소를 어디까지 읽었나. 규칙은 `inline.rs` 의 `index_links` 와 같다 — 다음 공백 전에 괄호 짝이 맞는
-/// `)`, 없으면 첫 `)` 다. 첫 `)` 보다 더 기다리는 것은 괄호가 든 주소뿐이고, 다음 공백을 넘기지 않는다.
+/// An address in angle brackets is read as in CommonMark: `(<address>)`. When the text does not fit that form it is
+/// read by the older rule ([`Part::Plain`]): the address ends at the `)` that balances its parentheses before the
+/// next space, or else at the first `)`, so a link with a missing `)` stays a link. `\(` and `\)` are not counted
+/// when balancing, but that first `)` may be an escaped one.
+///
+/// `](` 뒤의 주소를 어디까지 읽었나. 인라인 층과 스트리밍이 모두 여기서 읽어서 둘이 갈릴 수 없다.
+///
+/// 꺾쇠로 감싼 주소는 CommonMark 처럼 읽는다 — `(<주소>)`. 그 꼴에 안 맞으면 전부터 있던 규칙([`Part::Plain`])으로
+/// 읽는다. 다음 공백 전에 괄호 짝이 맞는 `)` 에서, 없으면 첫 `)` 에서 주소가 끝나서, `)` 가 빠진 링크도 링크로
+/// 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도 있다.
 #[derive(Clone, Copy)]
-struct AddressScan {
+pub(crate) struct AddressScan {
+    start: usize,
     j: usize,
+    part: Part,
+    /// The address, without angle brackets. `to` is set when it ends.
+    /// 꺾쇠를 뺀 주소. `to` 는 주소가 끝날 때 정해진다.
+    from: usize,
+    to: usize,
     depth: usize,
-    /// The first `)`, or `None` if none was seen.
-    /// 처음 나온 `)`. 아직 없으면 `None`.
+    /// The first `)`, or `None` if none was seen. Only [`Part::Plain`] uses it.
+    /// 처음 나온 `)`. 아직 없으면 `None`. [`Part::Plain`] 에서만 쓴다.
     first: Option<usize>,
     /// The character before `j` is a backslash that escapes the one at `j`.
     /// `j` 앞이 `j` 의 글자를 막는 역슬래시인가.
     escaped: bool,
-    /// A space or the depth limit was passed, so the next `)` ends the address.
-    /// 공백이나 깊이 한도를 지났다 — 이제 다음 `)` 가 주소의 끝이다.
+    /// A space or the depth limit was passed, so the next `)` ends the address. Only [`Part::Plain`] uses it.
+    /// 공백이나 깊이 한도를 지났다 — 이제 다음 `)` 가 주소의 끝이다. [`Part::Plain`] 에서만 쓴다.
     unbalanced: bool,
 }
 
+/// What [`AddressScan`] is reading.
+/// [`AddressScan`] 이 읽고 있는 것.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    /// Spaces before the address.
+    /// 주소 앞의 공백.
+    Lead,
+    /// Inside `<…>`.
+    /// `<…>` 안.
+    Angle,
+    /// After `>`: only spaces and `)` may come.
+    /// `>` 뒤 — 공백과 `)` 만 올 수 있다.
+    AngleEnd,
+    /// The text did not fit, so angle brackets are ordinary characters.
+    /// 꼴에 안 맞았다 — 꺾쇠도 보통 글자다.
+    Plain,
+}
+
+/// Where a link address is: `from..to` is the address itself, `close` is the `)`.
+/// 링크 주소의 자리 — `from..to` 가 주소고 `close` 는 `)` 다.
+#[derive(Clone, Copy)]
+pub(crate) struct Address {
+    pub from: usize,
+    pub to: usize,
+    pub close: usize,
+    pub angled: bool,
+}
+
+/// How deep parentheses may nest in an address. Past this they count as unbalanced. An unbalanced word is read
+/// again for every link in it, and each of those links is one level deeper, so without a limit a long word of
+/// cut links takes O(n²).
+///
+/// 주소 안의 괄호가 겹칠 수 있는 깊이. 이보다 깊으면 짝이 안 맞는 것으로 친다. 짝이 안 맞는 낱말은 그 안의
+/// 링크마다 다시 읽는데, 뒤의 링크일수록 한 겹씩 깊어진다. 한도가 없으면 잘린 링크가 이어진 긴 낱말에서
+/// O(n²)이 된다.
+const MAX_ADDRESS_DEPTH: usize = 32;
+
 impl AddressScan {
-    fn new(j: usize) -> Self {
-        Self { j, depth: 0, first: None, escaped: false, unbalanced: false }
+    fn at(start: usize, part: Part) -> Self {
+        Self { start, j: start, part, from: start, to: start, depth: 0, first: None, escaped: false, unbalanced: false }
     }
 
-    /// Reads on in `p` and returns where the `)` is, or where to resume.
-    /// `p` 를 이어 읽어 `)` 의 자리를 돌려준다. 못 정하면 이을 자리다.
-    fn run(mut self, p: &[char]) -> Result<usize, Self> {
+    /// Reads the address at `start` when the whole line is there.
+    /// 줄이 다 와 있을 때 `start` 의 주소를 읽는다.
+    pub(crate) fn whole(p: &[char], start: usize) -> Option<Address> {
+        let scan = match Self::at(start, Part::Lead).run(p) {
+            Ok(address) => return Some(address),
+            Err(scan) if scan.part == Part::Plain => scan,
+            // An address in angle brackets that never ended.
+            // 끝내 안 끝난 꺾쇠 주소다.
+            Err(_) => match Self::at(start, Part::Plain).run(p) {
+                Ok(address) => return Some(address),
+                Err(scan) => scan,
+            },
+        };
+        scan.first.map(|close| scan.plain(close))
+    }
+
+    fn plain(&self, close: usize) -> Address {
+        Address { from: self.start, to: close, close, angled: false }
+    }
+
+    /// Reads on in `p` and returns the address, or where to resume.
+    /// `p` 를 이어 읽어 주소를 돌려준다. 못 정하면 이을 자리다.
+    fn run(mut self, p: &[char]) -> Result<Address, Self> {
         while let Some(&c) = p.get(self.j) {
-            match c {
-                ' ' | '\t' | '\n' => {
-                    if let Some(first) = self.first {
-                        return Ok(first);
-                    }
-                    self.unbalanced = true;
+            if self.part == Part::Plain {
+                if let Some(close) = self.plain_step(c) {
+                    return Ok(self.plain(close));
                 }
-                ')' if self.unbalanced || (self.depth == 0 && !self.escaped) => return Ok(self.j),
-                ')' => {
-                    self.first = self.first.or(Some(self.j));
-                    if !self.escaped {
-                        self.depth -= 1;
+            } else {
+                let space = matches!(c, ' ' | '\t');
+                let live = !self.escaped;
+                let next = match self.part {
+                    Part::Lead if c == '<' => {
+                        self.from = self.j + 1;
+                        Some(Part::Angle)
                     }
-                }
-                '(' if !self.escaped && !self.unbalanced => {
-                    self.depth += 1;
-                    if self.depth > MAX_ADDRESS_DEPTH {
-                        if let Some(first) = self.first {
-                            return Ok(first);
-                        }
-                        self.unbalanced = true;
+                    Part::Angle if live && c == '>' => {
+                        self.to = self.j;
+                        Some(Part::AngleEnd)
                     }
-                }
-                _ => {}
+                    Part::Angle => (c != '\n' && (!live || c != '<')).then_some(Part::Angle),
+                    Part::AngleEnd if c == ')' => {
+                        return Ok(Address { from: self.from, to: self.to, close: self.j, angled: true });
+                    }
+                    part => space.then_some(part),
+                };
+                let Some(next) = next else {
+                    self = Self::at(self.start, Part::Plain);
+                    continue;
+                };
+                self.part = next;
             }
             self.escaped = c == '\\' && !self.escaped;
             self.j += 1;
         }
         Err(self)
+    }
+
+    /// One character by the older rule. Returns the `)` once it is known.
+    /// 전부터 있던 규칙으로 한 글자를 읽는다. `)` 가 정해지면 그 자리를 돌려준다.
+    fn plain_step(&mut self, c: char) -> Option<usize> {
+        match c {
+            ' ' | '\t' | '\n' => {
+                self.unbalanced = true;
+                return self.first;
+            }
+            ')' if self.unbalanced || (self.depth == 0 && !self.escaped) => return Some(self.j),
+            ')' => {
+                self.first = self.first.or(Some(self.j));
+                if !self.escaped {
+                    self.depth -= 1;
+                }
+            }
+            '(' if !self.escaped && !self.unbalanced => {
+                self.depth += 1;
+                if self.depth > MAX_ADDRESS_DEPTH {
+                    self.unbalanced = true;
+                    return self.first;
+                }
+            }
+            _ => {}
+        }
+        None
     }
 }
 
@@ -1205,11 +1326,11 @@ fn link_end_from(p: &[char], mut scan: LinkScan) -> Result<usize, LinkScan> {
             }
             LinkScan::Closed { at } => match p.get(at + 1) {
                 None => return Err(LinkScan::Closed { at }),
-                Some('(') => LinkScan::Address(AddressScan::new(at + 2)),
+                Some('(') => LinkScan::Address(AddressScan::at(at + 2, Part::Lead)),
                 Some(_) => return Ok(at + 1),
             },
             LinkScan::Address(scan) => {
-                return scan.run(p).map(|close| close + 1).map_err(LinkScan::Address);
+                return scan.run(p).map(|address| address.close + 1).map_err(LinkScan::Address);
             }
         }
     }

@@ -604,6 +604,9 @@ fn push_text(stack: &mut [Open], root: &mut String, s: &str) {
 /// 코어를 믿지 않는다.
 pub(crate) fn link_end(ch: &[char], at: usize) -> Option<usize> {
     let url = &ch[at + 2..];
+    if let Some(close) = angle_end(url) {
+        return Some(at + 2 + close + 1);
+    }
     let mut depth = 0usize;
     let mut j = 0;
     while j < url.len() && depth <= 32 && !matches!(url[j], ' ' | '\t' | '\n') {
@@ -617,6 +620,27 @@ pub(crate) fn link_end(ch: &[char], at: usize) -> Option<usize> {
         j += 1;
     }
     url.iter().position(|&x| x == ')').map(|p| at + 2 + p + 1)
+}
+
+/// The `)` of an address in angle brackets, if `url` starts with one as CommonMark reads it.
+/// `url` 이 CommonMark 가 읽는 꺾쇠 주소로 시작하면 그 `)` 의 자리.
+fn angle_end(url: &[char]) -> Option<usize> {
+    let spaces = |from: usize| from + url[from..].iter().take_while(|c| matches!(c, ' ' | '\t')).count();
+    let mut j = spaces(0);
+    if url.get(j) != Some(&'<') {
+        return None;
+    }
+    j += 1;
+    loop {
+        match *url.get(j)? {
+            '>' => break,
+            '<' | '\n' => return None,
+            '\\' if url.get(j + 1) != Some(&'\n') => j += 2,
+            _ => j += 1,
+        }
+    }
+    let close = spaces(j + 1);
+    (url.get(close) == Some(&')')).then_some(close)
 }
 
 /// 이 `[` 가 진짜 링크를 여는가 — 뒤에 `](…)` 가 있는가.

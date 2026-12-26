@@ -963,8 +963,26 @@ func safeCut(p []rune, memo *holdMemo, v vocab) int {
 		if !memo.hasAngle {
 			// 이스케이프된 `\<` 는 글자다 — 인라인 층이 역슬래시와 함께 먹는다. 붙들면 `>` 가 없는
 			// 긴 줄이 줄 끝까지 안 나간다. `\\<` 의 `<` 는 다시 태그 후보다(역슬래시 개수가 짝수).
+			inSpan := i < memo.spanTo
+			if c == '<' && !inSpan && !escapedAt(p, i) && startsWith(p[i:k], "<!--") {
+				// A comment before k has closed. A `[` in it opens no link, and a cut inside it would let the
+				// comment out as text.
+				// k 앞의 주석은 닫혔다. 그 안의 `[` 는 링크를 열지 않고, 그 안에서 끊으면 주석이 글자로 나간다.
+				if end := findSeq(p[i+4:k], "-->"); end >= 0 {
+					i += 4 + end + 3
+					continue
+				}
+			}
 			if c == '<' && !escapedAt(p, i) {
 				memo.hasAngle, memo.angleAt, memo.angle = true, i, angleUnsure
+			} else if c == '[' && !inSpan {
+				// Links before k have already closed above, unless a comment inside one moved k back.
+				// k 앞의 링크는 위에서 이미 닫혔다 — 링크 안의 주석이 k 를 당긴 때만 빼고.
+				end, _, ok := linkEndFrom(p[i:k], linkScan{phase: scanBracket, j: 1})
+				if !ok {
+					end = k - i
+				}
+				memo.spanFrom, memo.spanTo = i, i+end
 			}
 			i++
 			continue
@@ -997,7 +1015,13 @@ func safeCut(p []rune, memo *holdMemo, v vocab) int {
 	}
 	memo.angles = i
 	if memo.hasAngle {
-		k = min(k, memo.angleAt)
+		hold := memo.angleAt
+		// A `<` inside a link holds the whole link. Cut there, `[text](` would go out as text.
+		// 링크 안의 `<` 는 링크를 통째로 붙든다. 거기서 끊으면 `[글](` 가 글자로 나간다.
+		if memo.spanFrom < hold && hold < memo.spanTo {
+			hold = memo.spanFrom
+		}
+		k = min(k, hold)
 	}
 	// An entity reference cut in half (`&l` / `t;`) is held until it closes or cannot be one. If something was
 	// already held above, the text before it ends at `[` or `<`, which no reference contains.
@@ -1056,6 +1080,9 @@ type holdMemo struct {
 	hasAngle    bool
 	angleAt     int // `>` 를 기다리며 붙든 `<` 의 자리
 	angle       int // 그것이 될 수 있는 것(angleUnsure …)
+	// The last bracketed text the angle scan met, link address included: where it starts and ends.
+	// 태그 찾기가 마지막으로 만난 대괄호 — 링크면 주소까지다. 시작과 끝 자리.
+	spanFrom, spanTo int
 }
 
 // 붙든 `<` 가 무엇이 될 수 있나(safeCut).
@@ -1113,6 +1140,11 @@ func (m *holdMemo) shift(n int) {
 		m.hasAngle = m.angleAt >= 0
 	}
 	m.angles = max(m.angles-n, 0)
+	if m.spanFrom -= n; m.spanFrom < 0 {
+		m.spanFrom, m.spanTo = 0, 0
+	} else {
+		m.spanTo -= n
+	}
 	// 무엇이든 나갔으면 이 줄은 이미 글이 있다 — 남은 것이 줄 첫머리가 아니다.
 	if n > 0 {
 		m.notTags = true
@@ -1135,56 +1167,158 @@ type linkScan struct {
 	address         addressScan
 }
 
-// addressScan is how far the address after `](` has been read. The rule is the one in indexLinks: the `)` that
-// balances the parentheses before the next space, or else the first `)`. Only an address with a parenthesis in
-// it waits for more than its first `)`, and never past the next space.
+// addressScan is how far the address after `](` has been read. The inline layer and streaming both read it here,
+// so they cannot disagree.
 //
-// addressScan 은 `](` 뒤의 주소를 어디까지 읽었나다. 규칙은 indexLinks 와 같다 — 다음 공백 전에 괄호 짝이 맞는
-// `)`, 없으면 첫 `)` 다. 첫 `)` 보다 더 기다리는 것은 괄호가 든 주소뿐이고, 다음 공백을 넘기지 않는다.
+// An address in angle brackets is read as in CommonMark: `(<address>)`. When the text does not fit that form it is
+// read by the older rule (partPlain): the address ends at the `)` that balances its parentheses before the next
+// space, or else at the first `)`, so a link with a missing `)` stays a link. `\(` and `\)` are not counted when
+// balancing, but that first `)` may be an escaped one.
+//
+// addressScan 은 `](` 뒤의 주소를 어디까지 읽었나다. 인라인 층과 스트리밍이 모두 여기서 읽어서 둘이 갈릴 수 없다.
+//
+// 꺾쇠로 감싼 주소는 CommonMark 처럼 읽는다 — `(<주소>)`. 그 꼴에 안 맞으면 전부터 있던 규칙(partPlain)으로
+// 읽는다. 다음 공백 전에 괄호 짝이 맞는 `)` 에서, 없으면 첫 `)` 에서 주소가 끝나서, `)` 가 빠진 링크도 링크로
+// 남는다. 짝을 셀 때 `\(` 와 `\)` 는 빼지만, 그 첫 `)` 는 막은 것일 수도 있다.
 type addressScan struct {
-	depth int
-	// The first `)`, or 0 if none was seen. An address never starts at 0.
-	// 처음 나온 `)`. 아직 없으면 0 이다 — 주소는 0 에서 시작하지 않는다.
+	start, j int
+	part     int
+	// The address, without angle brackets. to is set when it ends.
+	// 꺾쇠를 뺀 주소. to 는 주소가 끝날 때 정해진다.
+	from, to int
+	depth    int
+	// The first `)`, or 0 if none was seen. An address never starts at 0. Only partPlain uses it.
+	// 처음 나온 `)`. 아직 없으면 0 이다 — 주소는 0 에서 시작하지 않는다. partPlain 에서만 쓴다.
 	first int
 	// The character before the next one is a backslash that escapes it.
 	// 다음에 볼 글자를 막는 역슬래시가 바로 앞에 있나.
 	escaped bool
-	// A space or the depth limit was passed, so the next `)` ends the address.
-	// 공백이나 깊이 한도를 지났다 — 이제 다음 `)` 가 주소의 끝이다.
+	// A space or the depth limit was passed, so the next `)` ends the address. Only partPlain uses it.
+	// 공백이나 깊이 한도를 지났다 — 이제 다음 `)` 가 주소의 끝이다. partPlain 에서만 쓴다.
 	unbalanced bool
 }
 
-// run reads on in p from j and returns where the `)` is. If ok is false, at is where to resume.
-// run 은 p 를 j 부터 이어 읽어 `)` 의 자리를 돌려준다. ok 가 false 면 at 은 이을 자리다.
-func (a *addressScan) run(p []rune, j int) (at int, ok bool) {
-	for ; j < len(p); j++ {
-		c := p[j]
-		switch {
-		case c == ' ' || c == '\t' || c == '\n':
-			if a.first > 0 {
-				return a.first, true
+// What addressScan is reading.
+// addressScan 이 읽고 있는 것.
+const (
+	// Spaces before the address.
+	// 주소 앞의 공백.
+	partLead = iota
+	// Inside `<…>`.
+	// `<…>` 안.
+	partAngle
+	// After `>`: only spaces and `)` may come.
+	// `>` 뒤 — 공백과 `)` 만 올 수 있다.
+	partAngleEnd
+	// The text did not fit, so angle brackets are ordinary characters.
+	// 꼴에 안 맞았다 — 꺾쇠도 보통 글자다.
+	partPlain
+)
+
+// address is where a link address is: from and to bound the address itself, closeAt is the `)`.
+// address 는 링크 주소의 자리다 — from 과 to 사이가 주소고 closeAt 은 `)` 다.
+type address struct {
+	from, to, closeAt int
+	angled            bool
+}
+
+// maxAddressDepth is how deep parentheses may nest in an address. Past this they count as unbalanced. An
+// unbalanced word is read again for every link in it, and each of those links is one level deeper, so without
+// a limit a long word of cut links takes O(n²).
+//
+// maxAddressDepth 는 주소 안의 괄호가 겹칠 수 있는 깊이다. 이보다 깊으면 짝이 안 맞는 것으로 친다. 짝이 안 맞는
+// 낱말은 그 안의 링크마다 다시 읽는데, 뒤의 링크일수록 한 겹씩 깊어진다. 한도가 없으면 잘린 링크가 이어진 긴
+// 낱말에서 O(n²)이 된다.
+const maxAddressDepth = 32
+
+func scanAddressAt(start, part int) addressScan {
+	return addressScan{start: start, j: start, part: part, from: start, to: start}
+}
+
+// wholeAddress reads the address at start when the whole line is there.
+// wholeAddress 는 줄이 다 와 있을 때 start 의 주소를 읽는다.
+func wholeAddress(p []rune, start int) (address, bool) {
+	a := scanAddressAt(start, partLead)
+	found, ok := a.run(p)
+	if !ok && a.part != partPlain {
+		// An address in angle brackets that never ended.
+		// 끝내 안 끝난 꺾쇠 주소다.
+		a = scanAddressAt(start, partPlain)
+		found, ok = a.run(p)
+	}
+	if !ok && a.first > 0 {
+		return a.plain(a.first), true
+	}
+	return found, ok
+}
+
+func (a *addressScan) plain(closeAt int) address {
+	return address{from: a.start, to: closeAt, closeAt: closeAt}
+}
+
+// run reads on in p and returns the address. If ok is false, a is where to resume.
+// run 은 p 를 이어 읽어 주소를 돌려준다. ok 가 false 면 a 가 이을 자리다.
+func (a *addressScan) run(p []rune) (found address, ok bool) {
+	for a.j < len(p) {
+		c := p[a.j]
+		if a.part == partPlain {
+			if closeAt := a.plainStep(c); closeAt > 0 {
+				return a.plain(closeAt), true
 			}
-			a.unbalanced = true
-		case c == ')' && (a.unbalanced || (a.depth == 0 && !a.escaped)):
-			return j, true
-		case c == ')':
-			if a.first == 0 {
-				a.first = j
-			}
-			if !a.escaped {
-				a.depth--
-			}
-		case c == '(' && !a.escaped && !a.unbalanced:
-			if a.depth++; a.depth > maxAddressDepth {
-				if a.first > 0 {
-					return a.first, true
+		} else {
+			// next stays partPlain when the text does not fit.
+			// 꼴에 안 맞으면 next 는 partPlain 그대로다.
+			next := partPlain
+			space, live := c == ' ' || c == '\t', !a.escaped
+			switch {
+			case a.part == partLead && c == '<':
+				next, a.from = partAngle, a.j+1
+			case a.part == partAngle && live && c == '>':
+				next, a.to = partAngleEnd, a.j
+			case a.part == partAngle:
+				if c != '\n' && (!live || c != '<') {
+					next = partAngle
 				}
-				a.unbalanced = true
+			case a.part == partAngleEnd && c == ')':
+				return address{from: a.from, to: a.to, closeAt: a.j, angled: true}, true
+			case space:
+				next = a.part
 			}
+			if next == partPlain {
+				*a = scanAddressAt(a.start, partPlain)
+				continue
+			}
+			a.part = next
 		}
 		a.escaped = c == '\\' && !a.escaped
+		a.j++
 	}
-	return j, false
+	return address{}, false
+}
+
+// plainStep reads one rune by the older rule. It returns the `)` once it is known, else 0.
+// plainStep 은 전부터 있던 규칙으로 한 글자를 읽는다. `)` 가 정해지면 그 자리를, 아니면 0 을 돌려준다.
+func (a *addressScan) plainStep(c rune) int {
+	switch {
+	case c == ' ' || c == '\t' || c == '\n':
+		a.unbalanced = true
+		return a.first
+	case c == ')' && (a.unbalanced || (a.depth == 0 && !a.escaped)):
+		return a.j
+	case c == ')':
+		if a.first == 0 {
+			a.first = a.j
+		}
+		if !a.escaped {
+			a.depth--
+		}
+	case c == '(' && !a.escaped && !a.unbalanced:
+		if a.depth++; a.depth > maxAddressDepth {
+			a.unbalanced = true
+			return a.first
+		}
+	}
+	return 0
 }
 
 // linkEndFrom 은 `[` 로 시작하는 조각이 링크로 끝나는 자리(`)` 다음)다. 링크가 아니면(`]` 뒤가
@@ -1216,13 +1350,12 @@ func linkEndFrom(p []rune, s linkScan) (int, linkScan, bool) {
 			if p[s.j+1] != '(' {
 				return s.j + 1, s, true
 			}
-			s.phase, s.j, s.address = scanAddress, s.j+2, addressScan{}
+			s.phase, s.address = scanAddress, scanAddressAt(s.j+2, partLead)
 		default:
-			at, ok := s.address.run(p, s.j)
+			found, ok := s.address.run(p)
 			if ok {
-				return at + 1, s, true
+				return found.closeAt + 1, s, true
 			}
-			s.j = at
 			return 0, s, false
 		}
 	}

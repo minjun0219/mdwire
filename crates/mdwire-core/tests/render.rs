@@ -2073,6 +2073,91 @@ fn streaming_waits_for_balanced_parens_only() {
     assert_eq!(out("[y](https://a.test/b_(c) "), "<a href=\"https://a.test/b_(c\">y</a>");
 }
 
+/// Angle brackets are not part of the address. The address may hold spaces and any parenthesis, as in CommonMark.
+/// 꺾쇠는 주소가 아니다. 주소 안에 공백과, 짝이 안 맞는 것까지 어떤 괄호든 올 수 있다 — CommonMark 와 같다.
+#[test]
+fn angle_brackets_are_not_part_of_the_link_address() {
+    let link = |url: &str| format!("<a href=\"{url}\">y</a> 끝");
+    assert_eq!(tg("[y](<https://a.test/b>) 끝"), link("https://a.test/b"));
+    assert_eq!(tg("[y](<https://a.test/b c>) 끝"), link("https://a.test/b%20c"));
+    assert_eq!(tg("[y](<https://a.test/b)c>) 끝"), link("https://a.test/b)c"));
+    assert_eq!(tg("[y](<https://a.test/\\<b\\>>) 끝"), link("https://a.test/&lt;b&gt;"));
+    assert_eq!(tg("[y]( <https://a.test/b> ) 끝"), link("https://a.test/b"));
+    assert_eq!(one("[y](<https://a.test/b>)", Channel::SlackMrkdwn), "<https://a.test/b|y>");
+    assert_eq!(one("[y](<https://a.test/b>)", Channel::Plain), "y (https://a.test/b)");
+    assert_eq!(one("[y](<https://a.test/b>)", Channel::Html), "<p><a href=\"https://a.test/b\">y</a></p>");
+}
+
+/// Text that does not fit the form is read as before, so what was a link stays one.
+/// 꼴에 안 맞으면 전처럼 읽는다 — 링크였던 것은 링크로 남는다.
+#[test]
+fn malformed_angle_brackets_are_read_as_before() {
+    assert_eq!(tg("[y](<https://a.test/b) 끝"), "<a href=\"&lt;https://a.test/b\">y</a> 끝");
+    assert_eq!(tg("[y](<https://a.test/b>c) 끝"), "<a href=\"&lt;https://a.test/b&gt;c\">y</a> 끝");
+    assert_eq!(tg("[y](https://a.test/b c) 끝"), "<a href=\"https://a.test/b c\">y</a> 끝");
+}
+
+/// The scheme is checked on the address alone, so angle brackets cannot hide a blocked one.
+/// 스킴은 주소만 놓고 본다 — 꺾쇠로 막힌 스킴을 숨길 수 없다.
+#[test]
+fn a_blocked_scheme_stays_text_in_angle_brackets() {
+    for s in ["[x](<javascript:alert(1)>)", "[x](<javascript&#58;alert(1)>)", "![x](<javascript:alert(1)>)"] {
+        assert_eq!(one(s, Channel::Html), "<p>x (javascript:alert(1))</p>", "{s}");
+    }
+    assert!(!one("[x](<https://a.test/\" onclick=alert(1)>)", Channel::Html).contains("\" onclick"));
+}
+
+/// A `[` inside a comment opens no link, so the comment is removed whole.
+/// 주석 안의 `[` 는 링크를 열지 않는다 — 주석은 통째로 빠진다.
+#[test]
+fn a_link_opener_inside_a_comment_stays_hidden() {
+    assert_eq!(one("앞 <!--[a](u--><https://a) 뒤", Channel::Plain), "앞 <https://a) 뒤");
+    assert_eq!(one("앞 <!--[a](u--><https://a)", Channel::Plain), "앞 <https://a)");
+    assert_eq!(one("앞 <!-- [비밀 --><b x](u) c> 뒤", Channel::Plain), "앞  뒤");
+}
+
+/// Streaming holds the whole link until the angle bracket closes, and agrees with the whole document at every
+/// chunk size.
+/// 스트리밍은 꺾쇠가 닫힐 때까지 링크를 통째로 붙들고, 조각 크기와 상관없이 완성본과 같다.
+#[test]
+fn streaming_waits_for_angle_brackets() {
+    let out = |s: &str| {
+        let mut st = Streamer::new(Channel::TelegramHtml);
+        let mut got = String::new();
+        st.push_into(s, &mut got);
+        got
+    };
+    assert_eq!(out("[y](<https://a.test/b)"), "");
+    assert_eq!(out("[y](<https://a.test/b>)"), "<a href=\"https://a.test/b\">y</a>");
+
+    let whole = mdwire::Options { limit: Some(usize::MAX), ..Default::default() };
+    for (piece, n) in [
+        ("[a](<https://a.test/b)c>) ", 3),
+        ("[a](<https://a.test)<b>x</b> ", 3),
+        ("[a <b x](u) c> ", 3),
+        ("<!--[a](u--><https://a) ", 3),
+        ("[a](<u) ", 20_000),
+        ("[a](<u", 2_000),
+        ("[a](u<b x ", 2_000),
+    ] {
+        for tail in ["끝", ") 끝", ") [b](<c d>) 끝", ">) 끝"] {
+            let s = format!("{}{tail}", piece.repeat(n));
+            for channel in [Channel::Plain, Channel::GithubMarkdown] {
+                let want = mdwire::render_with(&s, channel, whole.clone()).parts.join("");
+                for size in [1, 7, s.len()] {
+                    let mut st = Streamer::new(channel);
+                    let mut got = String::new();
+                    for chunk in s.chars().collect::<Vec<_>>().chunks(size) {
+                        st.push_into(&chunk.iter().collect::<String>(), &mut got);
+                    }
+                    st.finish_into(&mut got);
+                    assert!(got == want, "{piece:?} x {n} {tail:?} · {channel:?} · 조각 {size}");
+                }
+            }
+        }
+    }
+}
+
 /// Markdown channels keep `\&`; without the backslash their renderer turns `&copy;` into `©`.
 /// 마크다운 채널은 `\&` 를 지킨다. 역슬래시를 벗기면 그쪽 렌더러가 `&copy;` 를 `©` 로 바꾼다.
 #[test]

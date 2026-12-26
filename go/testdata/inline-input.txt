@@ -116,3 +116,11 @@ b**
 [y](https://a.test/b_(c) 뒤 (괄호) [y](https://a.test/b_(c)를 보면 (참고) [x](javascript:alert(1)) [x](javascript:alert\(1\))
 ----
 [y](u(((((((((((((((((((((((((((((((())))))))))))))))))))))))))))))))) [y](u((((((((((((((((((((((((((((((((()))))))))))))))))))))))))))))))))) [y](u(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)(a)) 끝
+----
+[y](<https://a.test/b c>) [y](<https://a.test/b)c>) [y](<https://a.test/\<b\>\(c\)>) ![y](<https://a.test/b.png>) [y](<>) [y]( <https://a.test/b> ) 끝
+----
+[x](<javascript:alert(1)>) [x](<javascript&#58;alert(1)>) [**굵게**](<https://a.test/b>)
+----
+[y](<https://a.test/b) 뒤 <b>굵게</b> [y](<https://a.test/b>c) [y](https://a.test/b c) [y]( https://a.test/b ) 끝
+----
+<!-- [비밀 --><b x](u) c> 앞 <!--[a](u--><https://a)
