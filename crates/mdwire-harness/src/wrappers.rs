@@ -9,7 +9,7 @@
 //! 브라우저 렌더러는 저자가 쓴 글 둘레에 상자, 버튼, 아이콘을 두를 수 있다. 원문에 없는 것들이라 그대로 채점하면
 //! 멀쩡한 화면도 깨진 것으로 보인다. 이 모듈은 화면 부품을 걷어 내고 글과 그 마크업을 남긴다.
 
-use crate::check::{attr_names, attr_value};
+use crate::check::{attr_names, attr_value, PART_SEPARATOR};
 use crate::emphasis::parse_tag;
 
 /// Boxes. The edge of one is a break in the text, so it reads as a newline.
@@ -160,12 +160,14 @@ fn tag_at(ch: &[char], at: usize) -> Option<(String, bool, usize)> {
     if ch[at] == '<' { parse_tag(ch, at) } else { None }
 }
 
-/// Where the text goes on after the tag that closes `name`, counting nested ones.
-/// `name` 을 닫는 태그 다음 자리. 안에 겹친 같은 태그도 센다.
+/// Where the text goes on after the tag that closes `name`, counting nested ones. Each part is a message of
+/// its own, so the search ends with the part.
+/// `name` 을 닫는 태그 다음 자리. 안에 겹친 같은 태그도 센다. 조각마다 따로 나가는 메시지라
+/// 조각이 끝나면 그만 찾는다.
 fn close_of(ch: &[char], from: usize, name: &str) -> Option<usize> {
     let mut depth = 1;
     let mut i = from;
-    while i < ch.len() {
+    while i < ch.len() && ch[i] != PART_SEPARATOR {
         match tag_at(ch, i) {
             Some((n, closing, end)) => {
                 if n == name {
@@ -206,7 +208,7 @@ mod tests {
     fn an_icon_goes_but_an_open_one_stays() {
         assert_eq!(drop_icons("a<svg><g><path></path></g></svg>b"), "ab");
         assert_eq!(drop_icons(r#"a<svg><path d=""/></svg>b"#), "ab");
-        for broken in ["a<svg><path>b", "a<svg><g></svg>b", "a<svg><g><path></g></path></svg>b"] {
+        for broken in ["a<svg><path>b", "a<svg><g></svg>b", "a<svg><g><path></g></path></svg>b", "a<svg>\0</svg>b"] {
             assert_eq!(drop_icons(broken), broken);
         }
     }
