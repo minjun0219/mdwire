@@ -244,6 +244,15 @@ cargo run -p mdwire-harness --bin mdwire-check   # 테스트 케이스 + 불변�
 `mdwire-check` 는 stdin 을 읽어 stdout 에 쓰는 구현이라면 무엇이든 채점합니다. 다른 언어로 옮긴
 구현도 같은 기준으로 검사할 수 있습니다.
 
+이 저장소 밖에서 쓰려면 GitHub에서 바로 설치합니다. crates.io에는 올리지 않습니다. 테스트 케이스는 Cargo가 받아 둔
+저장소 사본에서 읽으므로, 바이너리만 다른 컴퓨터로 옮겼다면 `--corpus <dir>`로 위치를 알려 주세요.
+
+```sh
+cargo install --git https://github.com/minjun0219/mdwire mdwire-harness
+```
+
+설치한 뒤에는 이렇게 실행합니다.
+
 ```sh
 mdwire-check --cmd "node convert.js --to {channel}"
 mdwire-check --scan ./some-directory-of-markdown   # 기대 출력 없이 불변식만
