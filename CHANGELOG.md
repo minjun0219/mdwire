@@ -2,6 +2,51 @@
 
 커밋에서 만든다 — `git cliff`. 손으로 고치지 않는다.
 
+## 0.3.0 — 2026-12-26
+
+### 깨지는 변경
+
+- **core** — 메일 본문용 email-html 채널을 더한다 ([#159](https://github.com/minjun0219/mdwire/pull/159))
+
+### 새로 할 수 있는 것
+
+- **harness** — 화면 부품을 빼고 채점하는 --ignore-wrappers를 더한다 ([#173](https://github.com/minjun0219/mdwire/pull/173))
+- **core** — 슬랙 미리보기가 구분 줄이 올 때까지 표 헤더 줄을 보류한다 ([#171](https://github.com/minjun0219/mdwire/pull/171))
+- **npm** — limit 에 Infinity 를 주면 나누지 않는다 ([#158](https://github.com/minjun0219/mdwire/pull/158))
+
+### 고친 것
+
+- **core** — 링크 제목을 주소에서 뺀다 ([#176](https://github.com/minjun0219/mdwire/pull/176))
+- **core** — 꺾쇠로 감싼 링크 주소에서 꺾쇠를 뺀다 ([#175](https://github.com/minjun0219/mdwire/pull/175))
+- **core** — 링크 주소의 괄호 짝을 센다 ([#168](https://github.com/minjun0219/mdwire/pull/168))
+- **core** — 본문의 HTML 엔티티를 글자로 풀어 낸다 ([#167](https://github.com/minjun0219/mdwire/pull/167))
+- 사용자에게 보이는 메시지를 영어로 쓴다 ([#152](https://github.com/minjun0219/mdwire/pull/152))
+- **core** — 조각마다 다시 여는 마크업이 출력을 불리지 않는다 ([#149](https://github.com/minjun0219/mdwire/pull/149))
+- **core** — 인라인 태그마다 줄 끝까지 다시 훑지 않는다 ([#145](https://github.com/minjun0219/mdwire/pull/145))
+
+### 성능
+
+- **core** — 큰 블록을 나눌 때 열린 스팬을 다시 훑지 않는다 ([#150](https://github.com/minjun0219/mdwire/pull/150))
+
+### 문서
+
+- **harness** — mdwire-check를 저장소 밖에 설치하는 방법을 적는다 ([#174](https://github.com/minjun0219/mdwire/pull/174))
+- **telegram** — 자동 링크를 막지 않기로 정하고 이유를 적는다 ([#165](https://github.com/minjun0219/mdwire/pull/165))
+- **telegram** — 텔레그램 한도와 자동 링크 실측 결과를 적는다 ([#164](https://github.com/minjun0219/mdwire/pull/164))
+- **slack** — chat.update 실측 결과를 적는다 ([#163](https://github.com/minjun0219/mdwire/pull/163))
+- **slack** — 슬랙 세 경로를 markdown_text 하나로 안내한다 ([#162](https://github.com/minjun0219/mdwire/pull/162))
+- 새로 쓰는 설명 주석은 영어와 한국어를 같이 쓴다 ([#153](https://github.com/minjun0219/mdwire/pull/153))
+- 보안 정책(SECURITY.md)을 둔다 ([#148](https://github.com/minjun0219/mdwire/pull/148))
+
+### 유지
+
+- **deps** — bump the patch group across 1 directory with 22 updates ([#161](https://github.com/minjun0219/mdwire/pull/161))
+- **deps** — bump the patch group across 1 directory with 4 updates ([#160](https://github.com/minjun0219/mdwire/pull/160))
+- **deps** — bump rust-lang/crates-io-auth-action ([#155](https://github.com/minjun0219/mdwire/pull/155))
+- **deps** — Dependabot 이 패치 업데이트를 매주 묶어 올리게 한다 ([#154](https://github.com/minjun0219/mdwire/pull/154))
+- **release** — 게시 잡의 npm 판을 정확히 고정한다 ([#147](https://github.com/minjun0219/mdwire/pull/147))
+- **deps** — serde_json 을 1.0.157 로 올린다 ([#146](https://github.com/minjun0219/mdwire/pull/146))
+
 ## 0.2.2 — 2026-12-02
 
 ### 고친 것
