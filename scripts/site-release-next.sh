@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # 릴리스에 들어간 기능의 `<Next />` 표시를 사이트 문서에서 걷는다.
 #
-#   scripts/site-release-next.sh v0.1.10
+#   scripts/site-release-next.sh HEAD
+#
+# `prepare-release.sh` runs this with HEAD, because the release ships everything on main. A tag works too.
+# 릴리스에는 main 에 있는 것이 다 나가므로 `prepare-release.sh` 가 HEAD 로 부른다. 태그를 줘도 된다.
 #
 # **릴리스 태그에 들어간 줄만 걷는다.** 줄을 마지막으로 바꾼 커밋(`git blame`)이 그 태그의 조상이면
 # 그 기능은 이번 판에 나갔다. 태그 뒤에 main 에만 들어간 기능의 표시는 남는다. 표시를 단 뒤에 그 줄을
@@ -10,8 +13,8 @@
 # 표시를 설명하는 문장(`marked <Next />`, `<Next /> 가 붙은`)은 걷지 않는다. 표시가 하나도 안 남은
 # 파일은 `import Next` 줄도 뺀다.
 set -euo pipefail
-tag=${1:?릴리스 태그를 준다 (예 v0.1.10)}
-git rev-parse --verify --quiet "$tag^{commit}" >/dev/null || { echo "태그가 없다: $tag" >&2; exit 1; }
+tag=${1:?릴리스할 커밋이나 태그를 준다 (예 HEAD, v0.1.10)}
+git rev-parse --verify --quiet "$tag^{commit}" >/dev/null || { echo "커밋이나 태그가 없다: $tag" >&2; exit 1; }
 
 removed=0
 while IFS= read -r file; do

@@ -66,6 +66,13 @@ perl -pi -e 's{releases/download/v[0-9.]+/mdwire-[0-9.]+\.tgz}{releases/download
              s{releases/download/v[0-9.]+/mdwire-v[0-9.]+-}{releases/download/v'"$next"'/mdwire-v'"$next"'-}g;
              s{^\*\*(Status|상태): v[0-9.]+\.\*\*}{**$1: v'"$next"'.**}' README.md README.ko.md
 
+# The site uses the npm package, so tell it which version to install and drop the marks for what ships now.
+# Its production build waits for npm (site/scripts/use-mdwire.mjs). Stdout is only for the version number.
+# 사이트는 npm 패키지를 쓴다 — 설치할 판을 적고 이번에 나가는 기능의 표시를 걷는다. 사이트의 프로덕션 빌드가 npm 게시를
+# 기다린다(site/scripts/use-mdwire.mjs). 표준출력에는 버전만 낸다.
+printf '%s\n' "$next" > site/mdwire-version
+./scripts/site-release-next.sh HEAD >&2
+
 # 변경 기록은 태그 전체에서 다시 만든다 — 손으로 고친 흔적이 남지 않는다.
 git cliff --tag "v$next" --output CHANGELOG.md 2>/dev/null
 

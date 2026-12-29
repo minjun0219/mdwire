@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
+    "use-mdwire": "node scripts/use-mdwire.mjs --force",
+    "build": "node scripts/use-mdwire.mjs && astro build",
     "preview": "astro preview",
     "check": "astro check"
   },
