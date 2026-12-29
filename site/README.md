@@ -10,16 +10,17 @@ mdwire 문서·데모 사이트. <https://minjun.kim/mdwire/> 에 올린다 — 
 - 영어 `/`, 한국어 `/ko/` 두 벌이다 — README 가 두 벌인 것과 같은 원칙. 한쪽 페이지를 고치면
   같은 커밋에서 다른 쪽도 고친다.
 - **npm 에 올라간 `@minjun0219/mdwire` 를 쓴다.** 로컬 `pkg/` 를 쓰는 `examples/` 와 다르다 —
-  배포 빌드(Workers Builds)에는 Rust·wasm-pack 이 없다. 새 버전이 나오면 `package.json` 의
-  버전을 올린다.
+  배포 빌드(Workers Builds)에는 Rust·wasm-pack 이 없다. 쓸 버전은 `mdwire-version` 에 있고 릴리스 PR 이 고친다.
+  CI 와 배포 빌드는 `scripts/use-mdwire.mjs` 로 그 버전을 설치한다. 로컬 빌드는 `package.json` 의 버전을 쓰므로, 맞추려면
+  `pnpm run use-mdwire` 를 실행한다.
 - 데모는 `/demo/` 아래 페이지 하나에 하나씩 둔다(목록은 `src/sections.ts`). 예시
   (`src/components/samples.ts`)는 `corpus/cases/*/input.md` 를 옮긴 것이다. 정규화 전후 데모는 그중 npm
   에 올라간 판에서 정규화 보고가 0 이 아닌 케이스만 쓴다.
 - 사례(`src/pages/why/cases.mdx`)는 `corpus/cases/` 중 대표 케이스의 입력과 기대 출력을 옮기고 `why.md` 를 풀어 쓴 것이다.
   옮긴 케이스의 기대 출력이 바뀌면 같이 고친다.
 - API 문서(`src/pages/docs/`)는 `main` 을 따른다. 코어·바인딩·CLI 의 공개 API 가 바뀌면 같은 PR 에서 문서도
-  고친다. 마지막 릴리스에 없는 것에는 `<Next />` 표시를 단다. 릴리스 하루 뒤 `site-bump.yml` 이 사이트의
-  npm 판을 올리고 그 판에 들어간 표시를 걷는 PR 을 연다(`scripts/site-release-next.sh`).
+  고친다. 마지막 릴리스에 없는 것에는 `<Next />` 표시를 단다. 그 판에 들어간 표시는
+  릴리스 PR 이 걷는다(`scripts/site-release-next.sh`).
 - 스트리밍 데모(`src/components/StreamCompare.tsx` · `streamSample.ts`)는 `examples/react-streaming`
   을 옮긴 것이다. 예제의 샘플이나 패널이 바뀌면 같이 고친다. react-markdown · Streamdown 은 데모 페이지만 싣는다.
 - `public/llms.txt` 는 LLM 이 읽을 요약이다([llmstxt.org](https://llmstxt.org) 형식). 모든 페이지 푸터에서 링크한다. 채널·API·문서 위치가
@@ -107,6 +108,10 @@ Workers Builds 설정(대시보드):
 | Preview builds | 켠다 — Preview command 는 기본값 `npx wrangler preview`. 프리뷰는 따로 기본 설정(Previews Base configuration)을 쓰니 거기에도 빌드 명령을 넣는다 |
 | Build watch paths | 포함 `site/**` (저장소 루트 기준) |
 | Production branch | `main` |
+
+릴리스 PR 을 머지하면 `site/mdwire-version` 이 바뀌어 프로덕션 빌드가 바로 시작된다. 그 빌드는 새 버전이 npm 에 올라올
+때까지 최대 15분 기다린다. 그 안에 올라오지 않으면 빌드가 실패하고 서빙 중인 사이트는 그대로다. npm 게시를 마친 뒤
+대시보드에서 빌드를 다시 돌린다. 프리뷰와 CI 는 기다리지 않고, npm 에 없으면 잠금 파일의 버전으로 빌드한다.
 
 프리뷰는 `<배포 id>-mdwire-site.minjun.workers.dev/mdwire/` 에 뜬다(주소는 PR 댓글에 달린다) — base 가 붙은 채로 보면 된다.
 

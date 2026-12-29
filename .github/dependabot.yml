@@ -39,8 +39,8 @@ updates:
       - dependency-name: "*"
         update-types:
           - version-update:semver-patch
-    # site-bump.yml raises this one a day after each release.
-    # 이건 릴리스 하루 뒤 site-bump.yml 이 올린다.
+    # The release pull request sets this one in site/mdwire-version.
+    # 이건 릴리스 PR 이 site/mdwire-version 에서 정한다.
     ignore:
       - dependency-name: "@minjun0219/mdwire"
     groups:
