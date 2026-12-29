@@ -55,6 +55,9 @@ woff2 를 싣고 `html:lang(ko)` 에만 쓴다 — 영어 페이지는 본문 �
 
 패키지 매니저는 pnpm 이다(버전은 `package.json` 의 `packageManager`).
 
+`package.json`의 `pnpm.overrides`는 `svgo`가 쓰는 `css-select`와 `css-what`을 취약점이 고쳐진 버전으로 올린다. `svgo` 4.1.0이
+옛 메이저 버전만 허용해서 Dependabot이 올리지 못한다. `svgo`가 새 버전을 직접 받으면 지운다.
+
 ```sh
 pnpm install
 pnpm run dev           # http://localhost:4321
