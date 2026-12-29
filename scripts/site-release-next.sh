@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # 릴리스에 들어간 기능의 `<Next />` 표시를 사이트 문서에서 걷는다.
 #
-#   scripts/site-release-next.sh HEAD      # or a tag such as v0.1.10 / v0.1.10 같은 태그도 된다
+#   scripts/site-release-next.sh HEAD
 #
-# `prepare-release.sh` runs this with HEAD, because the release ships everything on main.
-# 릴리스에는 main 에 있는 것이 다 나가므로 `prepare-release.sh` 가 HEAD 로 부른다.
+# `prepare-release.sh` runs this with HEAD, because the release ships everything on main. A tag works too.
+# 릴리스에는 main 에 있는 것이 다 나가므로 `prepare-release.sh` 가 HEAD 로 부른다. 태그를 줘도 된다.
 #
 # **릴리스 태그에 들어간 줄만 걷는다.** 줄을 마지막으로 바꾼 커밋(`git blame`)이 그 태그의 조상이면
 # 그 기능은 이번 판에 나갔다. 태그 뒤에 main 에만 들어간 기능의 표시는 남는다. 표시를 단 뒤에 그 줄을
