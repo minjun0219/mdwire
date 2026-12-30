@@ -3,6 +3,15 @@
 # 패치만 매주 한 번, 생태계마다 PR 하나로 받는다. minor·major 는 읽고 들이도록
 # 손으로 올린다.
 #
+# A release waits seven days before it is proposed (`cooldown`), so a poisoned
+# one has time to be caught. Security updates do not wait. Cargo can still lock
+# a newer indirect dependency than the one Dependabot chose, so before merging,
+# check the publish dates of the versions in Cargo.lock.
+# 새 버전은 배포된 지 7일이 지나야 제안된다(`cooldown`). 악성 버전이 걸러질
+# 시간을 두는 것이다. 보안 업데이트는 기다리지 않는다. cargo는 Dependabot이
+# 고른 것보다 새 간접 의존성을 잠글 수 있으니, 머지 전에 Cargo.lock에 든
+# 버전의 배포일을 확인한다.
+#
 # `allow` limits version updates alone: security updates still arrive for any
 # semver level. Merging a cargo pull request opens a release pull request,
 # because Cargo.lock counts as a shipped file (scripts/prepare-release.sh).
@@ -17,6 +26,8 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     allow:
       - dependency-name: "*"
         update-types:
@@ -35,6 +46,8 @@ updates:
     directory: "/site"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     allow:
       - dependency-name: "*"
         update-types:
@@ -59,6 +72,8 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     allow:
       - dependency-name: "*"
         update-types:
