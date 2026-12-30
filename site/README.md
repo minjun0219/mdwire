@@ -57,6 +57,8 @@ woff2 를 싣고 `html:lang(ko)` 에만 쓴다 — 영어 페이지는 본문 �
 
 `package.json`의 `pnpm.overrides`는 `svgo`가 쓰는 `css-select`와 `css-what`을 취약점이 고쳐진 버전으로 올린다. `svgo` 4.1.0이
 옛 메이저 버전만 허용해서 Dependabot이 올리지 못한다. `svgo`가 새 버전을 직접 받으면 지운다.
+`miniflare`가 쓰는 `ws`도 같은 이유로 8.23.2로 고정한다. `wrangler`가 부르는 `miniflare`가 취약한 8.23.1을 정확히 지정한다.
+`miniflare`가 8.23.2 이상을 쓰면 지운다.
 
 ```sh
 pnpm install
