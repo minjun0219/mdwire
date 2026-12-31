@@ -36,7 +36,7 @@
   "packageManager": "pnpm@10.28.0",
   "pnpm": {
     "overrides": {
-      "miniflare>ws": "8.23.2",
+      "miniflare>ws": "8.23.4",
       "svgo>css-select": "^7.0.0",
       "svgo>css-what": "^8.1.0"
     },
