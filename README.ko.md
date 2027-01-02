@@ -227,7 +227,7 @@ mdwire 에는 [에이전트 스킬](skills/mdwire/SKILL.md)이 들어 있습니�
 ./scripts/smoke.sh         # 빈 프로젝트에 설치해 Node, Bun, Workers, TypeScript 에서 불러 봄
 ```
 
-wasm 바이너리는 `wasm-opt` 를 거친 release 빌드 기준 111 KB 입니다. 패키지에는 빌드가 두 개 들어
+wasm 바이너리는 `wasm-opt`를 거친 release 빌드 기준으로 압축 전 약 208 KB, gzip 압축 후 약 85 KB입니다. 패키지에는 빌드가 두 개 들어
 있고 `exports` 조건으로 고릅니다. `node` 조건에서는 wasm 을 디스크에서 읽는 CommonJS 빌드를,
 `workerd` 조건(Cloudflare Workers)에서는 wrangler 가 넘기는 컴파일된 모듈을 인스턴스화하는 얇은
 진입점 뒤의 번들러 빌드를, 그 밖의 환경에서는 번들러용 ESM 빌드를 받습니다. 루트 `package.json` 은 스크립트가 직접 생성합니다.

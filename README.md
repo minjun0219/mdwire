@@ -240,7 +240,7 @@ tool, `mdwire_render`, so a browser agent on the site can run mdwire in the page
 ./scripts/smoke.sh         # install it into a scratch project; call it from Node, Bun, Workers, and TypeScript
 ```
 
-The wasm binary is 111 KB (release build, after `wasm-opt`). The package carries two builds and
+The wasm binary is about 208 KB uncompressed and 85 KB gzipped (release build, after `wasm-opt`). The package carries two builds and
 picks by `exports` condition: `node` gets a CommonJS build that loads the wasm from disk,
 `workerd` (Cloudflare Workers) gets the bundler build behind a small entry that instantiates the
 compiled module wrangler hands over, and everything else gets the ESM bundler build. The script writes the root `package.json`
