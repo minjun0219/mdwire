@@ -2,7 +2,18 @@
 
 커밋에서 만든다 — `git cliff`. 손으로 고치지 않는다.
 
-## 0.3.0 — 2026-12-26
+## 0.3.1 — 2026-12-31
+
+### 유지
+
+- **deps** — 사이트의 ws를 8.23.4로 올려 새 취약점을 없앤다 ([#184](https://github.com/minjun0219/mdwire/pull/184))
+- **deps** — 사이트의 ws 취약점을 없앤다 ([#183](https://github.com/minjun0219/mdwire/pull/183))
+- **deps** — 배포 7일이 지난 버전만 Dependabot이 제안하게 한다 ([#181](https://github.com/minjun0219/mdwire/pull/181))
+- **deps** — bump the patch group across 1 directory with 15 updates ([#179](https://github.com/minjun0219/mdwire/pull/179))
+- **deps** — bump the patch group across 1 directory with 5 updates ([#178](https://github.com/minjun0219/mdwire/pull/178))
+- **deps** — 사이트의 domutils와 css-what 취약점을 없앤다 ([#180](https://github.com/minjun0219/mdwire/pull/180))
+
+## 0.3.0 — 2026-12-28
 
 ### 깨지는 변경
 
